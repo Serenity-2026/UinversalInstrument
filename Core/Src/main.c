@@ -18,20 +18,15 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
-#include "projdefs.h"
-#include "stm32f103xe.h"
-#include "stm32f1xx_hal_def.h"
-#include "stm32f1xx_hal_gpio.h"
-#include <stdint.h>
-
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
+#include "stm32f1xx_hal_def.h"
 #include "task.h"
 
 /* USER CODE END Includes */
-
+#include "KeyTask.h"
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 
@@ -62,22 +57,8 @@ static void MX_GPIO_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-typedef  struct {
-    GPIO_TypeDef * gpiox;
-    uint16_t gpiopin;
-    uint32_t delayTime;
 
-} LedDelayInfo;
-void vBlinkLed(void *pvParamers){
-     const LedDelayInfo *xLedDelayInfo=(LedDelayInfo *)pvParamers;
-     while(1){
-        HAL_GPIO_WritePin(xLedDelayInfo->gpiox, xLedDelayInfo->gpiopin, GPIO_PIN_SET);
-        vTaskDelay(pdMS_TO_TICKS(xLedDelayInfo->delayTime));
-        HAL_GPIO_WritePin(xLedDelayInfo->gpiox, xLedDelayInfo->gpiopin, GPIO_PIN_RESET);
-        vTaskDelay(pdMS_TO_TICKS(xLedDelayInfo->delayTime));
-     }
 
-}
 /* USER CODE END 0 */
 
 /**
@@ -110,10 +91,8 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
-  static LedDelayInfo xLed1DelayInfo={GPIOC,GPIO_PIN_1,500};
-  static LedDelayInfo xLed3DelayInfo={GPIOC,GPIO_PIN_3,800};
-  xTaskCreate(vBlinkLed, "led1", 128, &xLed1DelayInfo, 0, NULL);
-  xTaskCreate(vBlinkLed, "led3", 128, &xLed3DelayInfo, 0, NULL);
+
+  xTaskCreate(vKeyTask, "key1", 128, NULL, 3, NULL);
   vTaskStartScheduler();
   /* USER CODE END 2 */
 
@@ -183,12 +162,24 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin, GPIO_PIN_RESET);
 
+  /*Configure GPIO pins : key3_Pin key4_Pin key1_Pin */
+  GPIO_InitStruct.Pin = key3_Pin|key4_Pin|key1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
   /*Configure GPIO pins : led1_Pin led3_Pin */
   GPIO_InitStruct.Pin = led1_Pin|led3_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : key2_Pin */
+  GPIO_InitStruct.Pin = key2_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(key2_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 

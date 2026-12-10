@@ -48,6 +48,8 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
+    Core/Src/KeyTask.c
+    Drivers/Key/Src/Key.c
     ${freertos_sources}
     Freertos/portable/ARM_CM3/port.c
     Freertos/portable/MemMang/heap_4.c
@@ -56,6 +58,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    Drivers/Key/Inc
     Freertos/Include
     Freertos/portable/ARM_CM3
 )
