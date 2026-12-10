@@ -24,9 +24,9 @@
 #include "FreeRTOS.h"
 #include "stm32f1xx_hal_def.h"
 #include "task.h"
-
-/* USER CODE END Includes */
 #include "KeyTask.h"
+/* USER CODE END Includes */
+
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 
@@ -92,7 +92,7 @@ int main(void)
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
 
-  xTaskCreate(vKeyTask, "key1", 128, NULL, 3, NULL);
+  xTaskCreate(vKeyTask, "key", 128, NULL, 3, NULL);
   vTaskStartScheduler();
   /* USER CODE END 2 */
 
@@ -162,8 +162,10 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : key3_Pin key4_Pin key1_Pin */
-  GPIO_InitStruct.Pin = key3_Pin|key4_Pin|key1_Pin;
+  /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin
+                           key1_Pin */
+  GPIO_InitStruct.Pin = keyUp_Pin|KeyDown_Pin|key3_Pin|key4_Pin
+                          |key1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
