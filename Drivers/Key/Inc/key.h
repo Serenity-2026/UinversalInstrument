@@ -12,7 +12,7 @@ typedef struct{
     void (*vKeyPressCallback)(void);
     //按钮信息
     GPIO_TypeDef* gpiox;
-    int16_t gpioPin;  
+    uint16_t gpioPin;  
 
 } KeyInitTypeDef;
 void vKeyInit(KeyInitTypeDef* key);
