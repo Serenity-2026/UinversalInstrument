@@ -27,6 +27,7 @@
 #include "portmacro.h"
 #include "stm32f1xx_hal_def.h"
 #include "task.h"
+#include "semphr.h"
 #include "KeyTask.h"
 #include "MonitorTask.h"
 #include <string.h>
@@ -76,7 +77,6 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -114,7 +114,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+    
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */

@@ -51,6 +51,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/KeyTask.c
     Drivers/Key/Src/Key.c
     Core/Src/MonitorTask.c
+    Core/Src/PrintUtil.c
     ${freertos_sources}
     Freertos/portable/ARM_CM3/port.c
     Freertos/portable/MemMang/heap_4.c
