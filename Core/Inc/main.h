@@ -31,7 +31,11 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "FreeRTOS.h"
+#include "semphr.h"
 extern UART_HandleTypeDef huart1;
+extern SemaphoreHandle_t buzzerSoundStartSemphore;
+extern SemaphoreHandle_t buzzerSoundStopSemphore;
 /* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
@@ -69,8 +73,11 @@ void Error_Handler(void);
 #define led1_GPIO_Port GPIOC
 #define led3_Pin GPIO_PIN_3
 #define led3_GPIO_Port GPIOC
+#define Buzzer_Pin GPIO_PIN_8
+#define Buzzer_GPIO_Port GPIOC
 #define key1_Pin GPIO_PIN_9
 #define key1_GPIO_Port GPIOC
+#define key1_EXTI_IRQn EXTI9_5_IRQn
 #define key2_Pin GPIO_PIN_8
 #define key2_GPIO_Port GPIOA
 

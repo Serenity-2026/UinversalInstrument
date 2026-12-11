@@ -14,7 +14,7 @@ void vKey4PressCallback(void);
 void vKeyUpPressCallback(void);
 void vKeyDownPressCallback(void);
 static KeyInitTypeDef keyInitTypes[]={
-   {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback},
+   // {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback},
    {.gpiox = key2_GPIO_Port,.gpioPin = key2_Pin,.vKeyPressCallback = vKey2PressCallback},
    {.gpiox = key3_GPIO_Port,.gpioPin = key3_Pin,.vKeyPressCallback = vKey3PressCallback},
    {.gpiox = key4_GPIO_Port,.gpioPin = key4_Pin,.vKeyPressCallback = vKey4PressCallback},

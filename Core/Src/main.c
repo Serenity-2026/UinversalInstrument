@@ -25,12 +25,17 @@
 #include "FreeRTOSConfig.h"
 #include "portable.h"
 #include "portmacro.h"
+#include "projdefs.h"
+#include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_def.h"
+#include "stm32f1xx_hal_gpio.h"
 #include "task.h"
 #include "semphr.h"
 #include "KeyTask.h"
 #include "MonitorTask.h"
+#include <stdint.h>
 #include <string.h>
+#include "BuzzerTask.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -52,7 +57,8 @@
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-
+SemaphoreHandle_t buzzerSoundStartSemphore;
+SemaphoreHandle_t buzzerSoundStopSemphore;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -100,12 +106,16 @@ int main(void)
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   BaseType_t xReturn;
-  xPortGetFreeHeapSize();
-  xPortGetMinimumEverFreeHeapSize();
   xReturn = xTaskCreate(vKeyTask, "key", 128, NULL, 3, NULL);
-  configASSERT(xReturn);
+  configASSERT(xReturn == pdPASS);
+  xReturn = xTaskCreate(vBuzzerStartTask, "buzzerStart", 128, NULL, 3, NULL);
+  configASSERT(xReturn == pdPASS);
+  xReturn = xTaskCreate(vBuzzerStopTask, "buzzerStop", 128, NULL, 3, NULL);
+  configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vMonitorMemory, "monitor memory",128,NULL,0, NULL);
-  configASSERT(xReturn);
+  configASSERT(xReturn == pdPASS);
+  buzzerSoundStartSemphore = xSemaphoreCreateBinary();
+  buzzerSoundStopSemphore = xSemaphoreCreateBinary();
   vTaskStartScheduler();
   /* USER CODE END 2 */
 
@@ -114,7 +124,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-    
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -206,22 +216,26 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOA_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin|Buzzer_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin
-                           key1_Pin */
-  GPIO_InitStruct.Pin = keyUp_Pin|KeyDown_Pin|key3_Pin|key4_Pin
-                          |key1_Pin;
+  /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin */
+  GPIO_InitStruct.Pin = keyUp_Pin|KeyDown_Pin|key3_Pin|key4_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : led1_Pin led3_Pin */
-  GPIO_InitStruct.Pin = led1_Pin|led3_Pin;
+  /*Configure GPIO pins : led1_Pin led3_Pin Buzzer_Pin */
+  GPIO_InitStruct.Pin = led1_Pin|led3_Pin|Buzzer_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : key1_Pin */
+  GPIO_InitStruct.Pin = key1_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(key1_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : key2_Pin */
   GPIO_InitStruct.Pin = key2_Pin;
@@ -229,14 +243,59 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(key2_GPIO_Port, &GPIO_InitStruct);
 
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(key1_EXTI_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(key1_EXTI_IRQn);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
-
+//处理keys按下的回调
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
+     static uint32_t debounceTime = 0;
+     uint32_t now = HAL_GetTick();  
+     BaseType_t higherPriorityTaskWoken=pdFALSE;
+     //消除抖动
+     if(now - debounceTime>10){
+          //先不判断是按钮几导致的
+          //按下
+          if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_RESET){
+                xSemaphoreGiveFromISR(buzzerSoundStartSemphore, &higherPriorityTaskWoken);
+          }
+          //抬起
+          else if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_SET){
+                xSemaphoreGiveFromISR(buzzerSoundStopSemphore, &higherPriorityTaskWoken);
+          }
+          debounceTime=now;
+     }
+     portYIELD_FROM_ISR(higherPriorityTaskWoken); 
+}
 /* USER CODE END 4 */
+
+/**
+  * @brief  Period elapsed callback in non blocking mode
+  * @note   This function is called  when TIM6 interrupt took place, inside
+  * HAL_TIM_IRQHandler(). It makes a direct call to HAL_IncTick() to increment
+  * a global variable "uwTick" used as application time base.
+  * @param  htim : TIM handle
+  * @retval None
+  */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  /* USER CODE BEGIN Callback 0 */
+
+  /* USER CODE END Callback 0 */
+  if (htim->Instance == TIM6)
+  {
+    HAL_IncTick();
+  }
+  /* USER CODE BEGIN Callback 1 */
+
+  /* USER CODE END Callback 1 */
+}
 
 /**
   * @brief  This function is executed in case of error occurrence.
