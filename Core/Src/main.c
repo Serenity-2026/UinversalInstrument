@@ -36,6 +36,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "BuzzerTask.h"
+#include "LCDTask.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -110,6 +111,8 @@ int main(void)
   xReturn = xTaskCreate(vKeyTask, "key", 128, buzzerHandle, 3, NULL);
   configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vMonitorMemory, "monitor memory",128,NULL,0, NULL);
+  configASSERT(xReturn == pdPASS);
+  xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
   configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
   /* USER CODE END 2 */
@@ -209,9 +212,13 @@ static void MX_GPIO_Init(void)
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOC_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin|Buzzer_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, LCDRst_Pin|LCDBackLight_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin
                            key1_Pin */
@@ -233,6 +240,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(key2_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : LCDRst_Pin LCDBackLight_Pin */
+  GPIO_InitStruct.Pin = LCDRst_Pin|LCDBackLight_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
