@@ -10,6 +10,8 @@ typedef struct{
     GPIO_PinState current;
     //按钮按下后执行函数回调
     void (*vKeyPressCallback)(void);
+
+    void (*vKeyReleaseCallback)(void);
     //按钮信息
     GPIO_TypeDef* gpiox;
     uint16_t gpioPin;  

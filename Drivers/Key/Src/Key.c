@@ -10,8 +10,12 @@ void vKeyInit(KeyInitTypeDef* key){
 }
 void vKeyScan(KeyInitTypeDef* key){
         key->current=HAL_GPIO_ReadPin(key->gpiox, key->gpioPin);
-        //表示按钮被按下然后弹起
+        //表示按钮被释放
         if(key->current== GPIO_PIN_SET && key->previous==GPIO_PIN_RESET){
+            key->vKeyReleaseCallback();
+        }
+        //表示按钮被按下
+        else if(key->current== GPIO_PIN_RESET && key->previous==GPIO_PIN_SET){
             key->vKeyPressCallback();
         }    
         key->previous=key->current;

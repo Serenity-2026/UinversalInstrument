@@ -13,13 +13,19 @@ void vKey3PressCallback(void);
 void vKey4PressCallback(void);
 void vKeyUpPressCallback(void);
 void vKeyDownPressCallback(void);
+void vKey1ReleaseCallback(void);
+void vKey2ReleaseCallback(void);
+void vKey3ReleaseCallback(void);
+void vKey4ReleaseCallback(void);
+void vKeyUpReleaseCallback(void);
+void vKeyDownReleaseCallback(void);
 static KeyInitTypeDef keyInitTypes[]={
-   {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback},
-   {.gpiox = key2_GPIO_Port,.gpioPin = key2_Pin,.vKeyPressCallback = vKey2PressCallback},
-   {.gpiox = key3_GPIO_Port,.gpioPin = key3_Pin,.vKeyPressCallback = vKey3PressCallback},
-   {.gpiox = key4_GPIO_Port,.gpioPin = key4_Pin,.vKeyPressCallback = vKey4PressCallback},
-   {.gpiox = keyUp_GPIO_Port,.gpioPin = keyUp_Pin,.vKeyPressCallback = vKeyUpPressCallback},
-   {.gpiox = KeyDown_GPIO_Port,.gpioPin = KeyDown_Pin,.vKeyPressCallback = vKeyDownPressCallback },
+   {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback,.vKeyReleaseCallback = vKey1ReleaseCallback},
+   {.gpiox = key2_GPIO_Port,.gpioPin = key2_Pin,.vKeyPressCallback = vKey2PressCallback,.vKeyReleaseCallback = vKey2ReleaseCallback},
+   {.gpiox = key3_GPIO_Port,.gpioPin = key3_Pin,.vKeyPressCallback = vKey3PressCallback,.vKeyReleaseCallback = vKey3ReleaseCallback},
+   {.gpiox = key4_GPIO_Port,.gpioPin = key4_Pin,.vKeyPressCallback = vKey4PressCallback,.vKeyReleaseCallback = vKey4ReleaseCallback},
+   {.gpiox = keyUp_GPIO_Port,.gpioPin = keyUp_Pin,.vKeyPressCallback = vKeyUpPressCallback,.vKeyReleaseCallback = vKeyUpReleaseCallback},
+   {.gpiox = KeyDown_GPIO_Port,.gpioPin = KeyDown_Pin,.vKeyPressCallback = vKeyDownPressCallback,.vKeyReleaseCallback = vKeyDownReleaseCallback},
 }; 
 void vKeyTask(void *pvParameters){
       const TaskHandle_t buzzerTaskHandle = pvParameters;
@@ -93,4 +99,22 @@ void vKeyDownPressCallback(void){
      }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
         HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
      }
+}
+void vKey1ReleaseCallback(void){
+
+}
+void vKey2ReleaseCallback(void){
+
+}
+void vKey3ReleaseCallback(void){
+
+}
+void vKey4ReleaseCallback(void){
+
+}
+void vKeyUpReleaseCallback(void){
+
+}
+void vKeyDownReleaseCallback(void){
+
 }
