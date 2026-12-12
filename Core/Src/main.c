@@ -57,8 +57,7 @@
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-SemaphoreHandle_t buzzerSoundStartSemphore;
-SemaphoreHandle_t buzzerSoundStopSemphore;
+TaskHandle_t buzzerHandle;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -106,16 +105,12 @@ int main(void)
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   BaseType_t xReturn;
-  xReturn = xTaskCreate(vKeyTask, "key", 128, NULL, 3, NULL);
+  xReturn = xTaskCreate(vBuzzerTask,"buzzer", 128, NULL, 3, &buzzerHandle);
   configASSERT(xReturn == pdPASS);
-  xReturn = xTaskCreate(vBuzzerStartTask, "buzzerStart", 128, NULL, 3, NULL);
-  configASSERT(xReturn == pdPASS);
-  xReturn = xTaskCreate(vBuzzerStopTask, "buzzerStop", 128, NULL, 3, NULL);
+  xReturn = xTaskCreate(vKeyTask, "key", 128, buzzerHandle, 3, NULL);
   configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vMonitorMemory, "monitor memory",128,NULL,0, NULL);
   configASSERT(xReturn == pdPASS);
-  buzzerSoundStartSemphore = xSemaphoreCreateBinary();
-  buzzerSoundStopSemphore = xSemaphoreCreateBinary();
   vTaskStartScheduler();
   /* USER CODE END 2 */
 
@@ -218,8 +213,10 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin|Buzzer_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin */
-  GPIO_InitStruct.Pin = keyUp_Pin|KeyDown_Pin|key3_Pin|key4_Pin;
+  /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin
+                           key1_Pin */
+  GPIO_InitStruct.Pin = keyUp_Pin|KeyDown_Pin|key3_Pin|key4_Pin
+                          |key1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
@@ -231,21 +228,11 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : key1_Pin */
-  GPIO_InitStruct.Pin = key1_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(key1_GPIO_Port, &GPIO_InitStruct);
-
   /*Configure GPIO pin : key2_Pin */
   GPIO_InitStruct.Pin = key2_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(key2_GPIO_Port, &GPIO_InitStruct);
-
-  /* EXTI interrupt init*/
-  HAL_NVIC_SetPriority(key1_EXTI_IRQn, 5, 0);
-  HAL_NVIC_EnableIRQ(key1_EXTI_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -255,23 +242,23 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 //处理keys按下的回调
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
-     static uint32_t debounceTime = 0;
-     uint32_t now = HAL_GetTick();  
-     BaseType_t higherPriorityTaskWoken=pdFALSE;
-     //消除抖动
-     if(now - debounceTime>10){
-          //先不判断是按钮几导致的
-          //按下
-          if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_RESET){
-                xSemaphoreGiveFromISR(buzzerSoundStartSemphore, &higherPriorityTaskWoken);
-          }
-          //抬起
-          else if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_SET){
-                xSemaphoreGiveFromISR(buzzerSoundStopSemphore, &higherPriorityTaskWoken);
-          }
-          debounceTime=now;
-     }
-     portYIELD_FROM_ISR(higherPriorityTaskWoken); 
+    //  static uint32_t debounceTime = 0;
+    //  uint32_t now = HAL_GetTick();  
+    //  BaseType_t higherPriorityTaskWoken=pdFALSE;
+    //  //消除抖动
+    //  if(now - debounceTime>10){
+    //       //先不判断是按钮几导致的
+    //       //按下
+    //       if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_RESET){
+    //             xSemaphoreGiveFromISR(buzzerSoundStartSemphore, &higherPriorityTaskWoken);
+    //       }
+    //       //抬起
+    //       else if(HAL_GPIO_ReadPin(key1_GPIO_Port, key1_Pin) == GPIO_PIN_SET){
+    //             xSemaphoreGiveFromISR(buzzerSoundStopSemphore, &higherPriorityTaskWoken);
+    //       }
+    //       debounceTime=now;
+    //  }
+    //  portYIELD_FROM_ISR(higherPriorityTaskWoken); 
 }
 /* USER CODE END 4 */
 

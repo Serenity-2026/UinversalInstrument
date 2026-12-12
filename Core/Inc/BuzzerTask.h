@@ -9,9 +9,8 @@
 #define BUZZERTASK_H
 
 
-void vBuzzerStartTask(void *pvParameters);
+void vBuzzerTask(void *pvParameters);
 
-void vBuzzerStopTask(void *pvParameters);
 
 
 

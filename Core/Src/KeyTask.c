@@ -14,7 +14,7 @@ void vKey4PressCallback(void);
 void vKeyUpPressCallback(void);
 void vKeyDownPressCallback(void);
 static KeyInitTypeDef keyInitTypes[]={
-   // {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback},
+   {.gpiox = key1_GPIO_Port,.gpioPin = key1_Pin,.vKeyPressCallback = vKey1PressCallback},
    {.gpiox = key2_GPIO_Port,.gpioPin = key2_Pin,.vKeyPressCallback = vKey2PressCallback},
    {.gpiox = key3_GPIO_Port,.gpioPin = key3_Pin,.vKeyPressCallback = vKey3PressCallback},
    {.gpiox = key4_GPIO_Port,.gpioPin = key4_Pin,.vKeyPressCallback = vKey4PressCallback},
@@ -22,14 +22,27 @@ static KeyInitTypeDef keyInitTypes[]={
    {.gpiox = KeyDown_GPIO_Port,.gpioPin = KeyDown_Pin,.vKeyPressCallback = vKeyDownPressCallback },
 }; 
 void vKeyTask(void *pvParameters){
+      const TaskHandle_t buzzerTaskHandle = pvParameters;
+      configASSERT(buzzerTaskHandle != NULL);
+      //上次按键情况，初始为没有按下
+      bool lastAnyPressed = false;
       int initSize=sizeof(keyInitTypes)/sizeof(keyInitTypes[0]);
       for(int i=0;i<initSize;i++){
          vKeyInit(&(keyInitTypes[i]));
       }
       while (true) {
+         bool currentAnyPressed = false; 
          for(int i=0;i<initSize;i++){
             vKeyScan(&keyInitTypes[i]);
+            if(HAL_GPIO_ReadPin(keyInitTypes[i].gpiox, keyInitTypes[i].gpioPin) == GPIO_PIN_RESET){
+               currentAnyPressed = true;
+            }
          }
+         //按键状态不相等时才发通知
+         if(currentAnyPressed != lastAnyPressed){
+               xTaskNotify(buzzerTaskHandle, currentAnyPressed?1:0, eSetValueWithOverwrite);
+         }
+         lastAnyPressed = currentAnyPressed;
          vTaskDelay(pdMS_TO_TICKS(10));
      }
 }
