@@ -40,13 +40,15 @@ void vLCDTask(void *pvParameters){
 }
 void vLCDOn(){
      vInitLCD();
-     //输入命令开机
+     //输入命令开机，退出睡眠模式
      vSendCommand(0x11);
      //延时等待开机
      HAL_Delay(125);
+     //发送命令准备设置rgb格式
     vSendCommand(0x3a);
     uint8_t dataToSend[10];
     dataToSend[0]=0x55;
+    //rgb格式设置为565，两个2字节表示1个像素
     vSendData(dataToSend,1);
     vSendCommand(0x29);
 }
