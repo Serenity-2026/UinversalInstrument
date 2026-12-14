@@ -78,6 +78,12 @@ void Error_Handler(void);
 #define key1_GPIO_Port GPIOC
 #define key2_Pin GPIO_PIN_8
 #define key2_GPIO_Port GPIOA
+#define LCD_RS_Pin GPIO_PIN_12
+#define LCD_RS_GPIO_Port GPIOC
+#define LCD_NSS_Pin GPIO_PIN_2
+#define LCD_NSS_GPIO_Port GPIOD
+#define LCD_SCK_Pin GPIO_PIN_3
+#define LCD_SCK_GPIO_Port GPIOB
 #define LCDRst_Pin GPIO_PIN_4
 #define LCDRst_GPIO_Port GPIOB
 #define LCDBackLight_Pin GPIO_PIN_6
