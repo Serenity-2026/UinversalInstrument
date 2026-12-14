@@ -6,8 +6,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-
-
+void vLCDReset(){
+    //led复位
+    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_RESET);
+    HAL_Delay(1);
+    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_SET);
+    HAL_Delay(5);
+}
 
 void vLCDBackLightControl(uint8_t on){
     if(on == 0){
@@ -17,14 +22,11 @@ void vLCDBackLightControl(uint8_t on){
         HAL_GPIO_WritePin(LCDBackLight_GPIO_Port, LCDBackLight_Pin, GPIO_PIN_SET);
     }
 }
-static void vInitLCD(){
+void vInitLCD(){
     //点亮lcd背部光源led   
     vLCDBackLightControl(1);
-    //led复位
-    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_RESET);
-    HAL_Delay(1);
-    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_SET);
-    HAL_Delay(5);
+    vLCDReset();
+    
 }
 void vLCDTask(void *pvParameters){
     vInitLCD();
