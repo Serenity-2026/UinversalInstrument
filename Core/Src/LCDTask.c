@@ -34,6 +34,17 @@ void vInitLCD(){
 }
 void vLCDTask(void *pvParameters){
     vLCDOn();
+    //设置行列范围
+    vSendCommand(0x2b);
+    uint8_t buf[]={0x00,0x9b,0x00,0xa4};
+    vSendData(buf, 4);
+    vSendCommand(0x2a);
+    buf[1]=0x73;
+    buf[3]=0x7c;
+    vSendData(buf, 4);
+    vSendCommand(0x2c);
+    uint16_t image[100]={[0 ... 49]=0x00f8,[50 ... 99]=0xe007};
+    vSendData((uint8_t* )image,200);
     while (true) {
     
     }
