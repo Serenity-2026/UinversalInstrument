@@ -7,6 +7,19 @@
 #include "stm32f1xx_hal_spi.h"
 #include <stdbool.h>
 #include <stdint.h>
+#include "57.h"
+
+void vLCDReset();
+void vLCDBackLightControl(uint8_t on);
+void vInitLCD();
+void vLCDTask(void *pvParameters);
+void vLCDOn();
+void vSendData(uint8_t *data,int size);
+//设置lcd显示行数，即列宽
+void vSetLCDDisplayRow(uint16_t start,uint16_t end);
+//设置lcd显示列数，即行宽
+void vSetLCDDisplayHeight(uint16_t start,uint16_t end);
+
 
 extern SPI_HandleTypeDef hspi1;
 void vLCDReset(){
@@ -34,17 +47,11 @@ void vInitLCD(){
 }
 void vLCDTask(void *pvParameters){
     vLCDOn();
-    //设置行列范围
-    vSendCommand(0x2b);
-    uint8_t buf[]={0x00,0x9b,0x00,0xa4};
-    vSendData(buf, 4);
-    vSendCommand(0x2a);
-    buf[1]=0x73;
-    buf[3]=0x7c;
-    vSendData(buf, 4);
+    //lcd大小:320*240
+    vSetLCDDisplayRow(0, 319);
+    vSetLCDDisplayHeight(0, 239);
     vSendCommand(0x2c);
-    uint16_t image[100]={[0 ... 49]=0x00f8,[50 ... 99]=0xe007};
-    vSendData((uint8_t* )image,200);
+    vSendData((uint8_t* )image_57_data,76800*2);
     while (true) {
     
     }
@@ -74,6 +81,29 @@ void vSendData(uint8_t *data,int size){
     HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_RESET);
      //rs设置为数据模式，0命令模式，1是数据模式
      HAL_GPIO_WritePin(LCD_RS_GPIO_Port, LCD_RS_Pin, GPIO_PIN_SET);
-     HAL_SPI_Transmit(&hspi1, data, size, HAL_MAX_DELAY);
+      while (size > 0) {
+        uint16_t chunk = size > 32768 ? 32768 : (uint16_t)size;
+        HAL_SPI_Transmit(&hspi1, data, chunk, HAL_MAX_DELAY);
+        data += chunk;
+        size -= chunk;
+    }
      HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_SET);   
+}
+void vSetLCDDisplayRow(uint16_t start,uint16_t end){
+    uint8_t dataToSend[4];
+    vSendCommand(0x2b);
+    dataToSend[0] = (uint8_t)(start >> 8);
+    dataToSend[1] = (uint8_t)start;
+    dataToSend[2] = (uint8_t)(end >> 8);
+    dataToSend[3] = (uint8_t)end;
+    vSendData(dataToSend, 4);
+}
+void vSetLCDDisplayHeight(uint16_t start,uint16_t end){
+    uint8_t dataToSend[4];
+    vSendCommand(0x2a);
+    dataToSend[0] = (uint8_t)(start >> 8);
+    dataToSend[1] = (uint8_t)start;
+    dataToSend[2] = (uint8_t)(end >> 8);
+    dataToSend[3] = (uint8_t)end;
+    vSendData(dataToSend, 4);
 }
