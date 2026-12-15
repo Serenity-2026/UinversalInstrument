@@ -13,5 +13,5 @@ void vLCDReset(void);
 void vInitLCD(void);
 void vLCDOn(void);
 void vSendCommand(uint8_t cmd);
-void vSendData(uint8_t *data,int size);
+void vSendData(uint8_t *data,uint32_t size);
 #endif /* LCDTASK_H */

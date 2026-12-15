@@ -1,5 +1,6 @@
 #include "LCDTask.h"
 #include "main.h"
+#include "portmacro.h"
 #include "projdefs.h"
 #include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_def.h"
@@ -9,12 +10,17 @@
 #include <stdint.h>
 #include "57.h"
 
+
+
+
+extern SemaphoreHandle_t lcdDMAHandle;
+
 void vLCDReset();
 void vLCDBackLightControl(uint8_t on);
 void vInitLCD();
 void vLCDTask(void *pvParameters);
 void vLCDOn();
-void vSendData(uint8_t *data,int size);
+void vSendData(uint8_t *data,uint32_t size);
 //设置lcd显示行数，即列宽
 void vSetLCDDisplayRow(uint16_t start,uint16_t end);
 //设置lcd显示列数，即行宽
@@ -50,10 +56,9 @@ void vLCDTask(void *pvParameters){
     //lcd大小:320*240
     vSetLCDDisplayRow(0, 319);
     vSetLCDDisplayHeight(0, 239);
-    vSendCommand(0x2c);
-    vSendData((uint8_t* )image_57_data,76800*2);
     while (true) {
-    
+        vSendCommand(0x2c);
+        vSendData((uint8_t* )image_57_data,76800*2);
     }
 }
 void vLCDOn(){
@@ -77,13 +82,15 @@ void vSendCommand(uint8_t cmd){
      HAL_SPI_Transmit(&hspi1, &cmd, 1, HAL_MAX_DELAY);
      HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_SET);   
 }
-void vSendData(uint8_t *data,int size){
+void vSendData(uint8_t *data,uint32_t size){
     HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_RESET);
      //rs设置为数据模式，0命令模式，1是数据模式
      HAL_GPIO_WritePin(LCD_RS_GPIO_Port, LCD_RS_Pin, GPIO_PIN_SET);
       while (size > 0) {
         uint16_t chunk = size > 32768 ? 32768 : (uint16_t)size;
-        HAL_SPI_Transmit(&hspi1, data, chunk, HAL_MAX_DELAY);
+        //修改为dma方式,减少内存负载
+        HAL_SPI_Transmit_DMA(&hspi1, data, chunk);
+        xSemaphoreTake(lcdDMAHandle,portMAX_DELAY);
         data += chunk;
         size -= chunk;
     }

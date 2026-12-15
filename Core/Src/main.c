@@ -56,16 +56,19 @@
 
 /* Private variables ---------------------------------------------------------*/
 SPI_HandleTypeDef hspi1;
+DMA_HandleTypeDef hdma_spi1_tx;
 
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
 TaskHandle_t buzzerHandle;
+SemaphoreHandle_t lcdDMAHandle;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
+static void MX_DMA_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
@@ -106,6 +109,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_DMA_Init();
   MX_USART1_UART_Init();
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
@@ -116,6 +120,7 @@ int main(void)
   configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vMonitorMemory, "monitor memory",128,NULL,0, NULL);
   configASSERT(xReturn == pdPASS);
+  lcdDMAHandle=xSemaphoreCreateBinary();
   xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
   configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
@@ -240,6 +245,22 @@ static void MX_USART1_UART_Init(void)
 }
 
 /**
+  * Enable DMA controller clock
+  */
+static void MX_DMA_Init(void)
+{
+
+  /* DMA controller clock enable */
+  __HAL_RCC_DMA1_CLK_ENABLE();
+
+  /* DMA interrupt init */
+  /* DMA1_Channel3_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA1_Channel3_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(DMA1_Channel3_IRQn);
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -323,6 +344,15 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
     //  }
     //  portYIELD_FROM_ISR(higherPriorityTaskWoken); 
 }
+void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi){
+     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+    if (hspi->Instance == SPI1)
+    {
+        // DMA 搬完所有的数据之后给信号
+        xSemaphoreGiveFromISR(lcdDMAHandle, &xHigherPriorityTaskWoken);
+        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+    }
+}
 /* USER CODE END 4 */
 
 /**
@@ -343,7 +373,6 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
-
   /* USER CODE END Callback 1 */
 }
 
