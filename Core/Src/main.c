@@ -23,6 +23,8 @@
 /* USER CODE BEGIN Includes */
 #include "FreeRTOS.h"
 #include "FreeRTOSConfig.h"
+#include "GateKeeperTask.h"
+#include "PrintUtil.h"
 #include "portable.h"
 #include "portmacro.h"
 #include "projdefs.h"
@@ -37,6 +39,7 @@
 #include <string.h>
 #include "BuzzerTask.h"
 #include "LCDTask.h"
+#include "queue.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -63,6 +66,7 @@ UART_HandleTypeDef huart1;
 /* USER CODE BEGIN PV */
 TaskHandle_t buzzerHandle;
 SemaphoreHandle_t lcdDMAHandle;
+QueueHandle_t uartGateKeeper;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -122,6 +126,9 @@ int main(void)
   configASSERT(xReturn == pdPASS);
   lcdDMAHandle=xSemaphoreCreateBinary();
   xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
+  configASSERT(xReturn == pdPASS);
+  uartGateKeeper=xQueueCreate(5, sizeof(UartMessage));
+  xReturn = xTaskCreate(vGateKeeperTask, "gatekeeper",128,NULL,3, NULL);
   configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
   /* USER CODE END 2 */

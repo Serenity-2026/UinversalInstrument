@@ -16,10 +16,9 @@ void vMonitorMemory(void *pvParameters){
     while (true) {
         size_t currentHeapSize = xPortGetFreeHeapSize();
         size_t minHeapSize = xPortGetMinimumEverFreeHeapSize();
-        char buffer[64]={0};
-        sniprintf(buffer, sizeof(buffer)-1, "currentHeapSize:%d, minHeapSize:%d \r\n", currentHeapSize,minHeapSize);
-        UartTransmitType uartTransmitType={&huart1,(uint8_t*)buffer,strlen(buffer),HAL_MAX_DELAY};
-        vPrint2Huart(&uartTransmitType);
+        UartMessage uartMessage={.data={0}};
+        sniprintf(uartMessage.data, sizeof(uartMessage.data)-1, "currentHeapSize:%u, minHeapSize:%u \r\n", currentHeapSize,minHeapSize);
+        vPrint2Huart(&uartMessage);
         //每2s发送一次内存使用情况
         vTaskDelay(pdMS_TO_TICKS(2000));
 
