@@ -38,6 +38,31 @@ DmmData xGetDmmData(void){
     xQueuePeek(emailBox4Dmm,&data,0);
     return data;
 }
+// 读取数字万用表的挡位信息
+static uint8_t GetDMMRange(void)
+{
+    if(HAL_GPIO_ReadPin(PB12) == GPIO_PIN_SET){
+        return 0; // 50V挡
+    }
+    else if(HAL_GPIO_ReadPin(PB13) == GPIO_PIN_SET){
+        return 1; // 10V挡
+    }
+    else if(HAL_GPIO_ReadPin(PB14) == GPIO_PIN_SET){
+        return 2; // 2V挡
+    }
+    else if(HAL_GPIO_ReadPin(PC7) == GPIO_PIN_SET){
+        return 6; // 1M欧姆挡
+    }
+    else if(HAL_GPIO_ReadPin(PC6) == GPIO_PIN_SET){
+        return 5; // 100k欧姆挡
+    }
+    else if(HAL_GPIO_ReadPin(PB15) == GPIO_PIN_SET){
+        return 4; // 10k欧姆挡
+    }
+    else{
+        return 3; // 1k欧姆挡
+    }
+}
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
   if(hadc->Instance==ADC1){
         //采样结束
