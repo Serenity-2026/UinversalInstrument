@@ -10,8 +10,11 @@
 #include "PrintUtil.h"
 #include "main.h"
 #include "portmacro.h"
+#include "stm32f103xe.h"
+#include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_adc.h"
 #include "stm32f1xx_hal_adc_ex.h"
+#include "stm32f1xx_hal_gpio.h"
 #include "stm32f1xx_hal_tim.h"
 #include <stdalign.h>
 #include <stdint.h>
@@ -39,29 +42,47 @@ DmmData xGetDmmData(void){
     return data;
 }
 // 读取数字万用表的挡位信息
-static uint8_t GetDMMRange(void)
+static uint8_t cGetDMMRange(void)
 {
-    if(HAL_GPIO_ReadPin(PB12) == GPIO_PIN_SET){
+    if(HAL_GPIO_ReadPin(PB12_GPIO_Port,PB12_Pin) == GPIO_PIN_SET){
         return 0; // 50V挡
     }
-    else if(HAL_GPIO_ReadPin(PB13) == GPIO_PIN_SET){
+    else if(HAL_GPIO_ReadPin(PB13_GPIO_Port,PB13_Pin) == GPIO_PIN_SET){
         return 1; // 10V挡
     }
-    else if(HAL_GPIO_ReadPin(PB14) == GPIO_PIN_SET){
+    else if(HAL_GPIO_ReadPin(PB14_GPIO_Port,PB14_Pin) == GPIO_PIN_SET){
         return 2; // 2V挡
     }
-    else if(HAL_GPIO_ReadPin(PC7) == GPIO_PIN_SET){
+    else if(HAL_GPIO_ReadPin(PC7_GPIO_Port,PC7_Pin) == GPIO_PIN_SET){
         return 6; // 1M欧姆挡
     }
-    else if(HAL_GPIO_ReadPin(PC6) == GPIO_PIN_SET){
+    else if(HAL_GPIO_ReadPin(PC6_GPIO_Port,PC6_Pin) == GPIO_PIN_SET){
         return 5; // 100k欧姆挡
     }
-    else if(HAL_GPIO_ReadPin(PB15) == GPIO_PIN_SET){
+    else if(HAL_GPIO_ReadPin(PB15_GPIO_Port,PB15_Pin) == GPIO_PIN_SET){
         return 4; // 10k欧姆挡
     }
     else{
         return 3; // 1k欧姆挡
     }
+}
+static float fGetDmmValue(uint8_t Range, float Vadc)
+{
+    if(Range <= 2) // 电压挡
+    {
+        const float R1[] = {960.0e3f, 800.0e3f, 0.0f};
+        const float R2[] = {40.0e3f, 200.0e3f, 1.0e6f};
+
+        float Vin = (2.0f * Vadc - 2.0f) * (R1[Range] + R2[Range]) / R2[Range];
+
+        return Vin;
+    }
+    //电阻档
+    else{
+
+    }
+
+    return 0.0f;
 }
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
   if(hadc->Instance==ADC1){
@@ -70,8 +91,12 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
         for(int i=0;i<DMM_ADC_SAMPLES;i++){
             cnt+=adcBuf[i];
         }
-         BaseType_t woken = pdFALSE;
-         DmmData data={.range=0,.result=cnt/DMM_ADC_SAMPLES};
+         // 计算ADC平均采样值
+        float adcAverage = cnt / DMM_ADC_SAMPLES;
+        // 将ADC采样值转换为实际电压
+        float Vadc = adcAverage * 3.3f / 4095.0f;
+        BaseType_t woken = pdFALSE;
+        DmmData data={.range=cGetDMMRange(),.result=fGetDmmValue(cGetDMMRange(), Vadc)};
         xQueueOverwriteFromISR(emailBox4Dmm, &data , &woken);
         portYIELD_FROM_ISR(woken);
   }
