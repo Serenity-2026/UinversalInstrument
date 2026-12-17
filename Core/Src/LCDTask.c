@@ -58,7 +58,7 @@ void vLCDTask(void *pvParameters){
     vSetLCDDisplayHeight(0, 239);
     while (true) {
         vSendCommand(0x2c);
-        vSendData((uint8_t* )image_57_data,76800*2);
+        //
     }
 }
 void vLCDOn(){
