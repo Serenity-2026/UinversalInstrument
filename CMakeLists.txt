@@ -50,11 +50,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/KeyTask.c
     Drivers/Key/Src/Key.c
+    Drivers/Dmm/Src/Dmm.c
     Core/Src/MonitorTask.c
     Core/Src/PrintUtil.c
     Core/Src/BuzzerTask.c
     Core/Src/LCDTask.c
     Core/Src/GateKeeperTask.c
+
     ${freertos_sources}
     Freertos/portable/ARM_CM3/port.c
     Freertos/portable/MemMang/heap_4.c
@@ -65,6 +67,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     Core/Inc
     Drivers/Key/Inc
+    Drivers/Dmm/Inc
     Freertos/Include
     Freertos/portable/ARM_CM3
 )
@@ -82,7 +85,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
 
     # Add user defined libraries
 )
-
+target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -u _printf_float)
 add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
     COMMAND "${CMAKE_SIZE}" -B "$<TARGET_FILE:${CMAKE_PROJECT_NAME}>"
     COMMENT "Print firmware section sizes"

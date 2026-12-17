@@ -12,15 +12,18 @@
 #include <string.h>
 #include "task.h"
 #include "PrintUtil.h"
+#include "Dmm.h"
 void vMonitorMemory(void *pvParameters){
     while (true) {
         size_t currentHeapSize = xPortGetFreeHeapSize();
         size_t minHeapSize = xPortGetMinimumEverFreeHeapSize();
         UartMessage uartMessage={.data={0}};
-        sniprintf(uartMessage.data, sizeof(uartMessage.data)-1, "currentHeapSize:%u, minHeapSize:%u \r\n", currentHeapSize,minHeapSize);
+        sniprintf(uartMessage.data, sizeof(uartMessage.data), "currentHeapSize:%u, minHeapSize:%u \r\n", currentHeapSize,minHeapSize);
+        UartMessage uartMessage1={.data={0}};
+        snprintf(uartMessage1.data, sizeof(uartMessage1.data), "adc result:%.5f\r\n", xGetDmmData().result);
         vPrint2Huart(&uartMessage);
+        vPrint2Huart(&uartMessage1);
         //每2s发送一次内存使用情况
         vTaskDelay(pdMS_TO_TICKS(2000));
-
     } 
 }

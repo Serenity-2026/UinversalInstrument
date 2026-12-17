@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "Dmm.h"
 #include "FreeRTOS.h"
 #include "FreeRTOSConfig.h"
 #include "GateKeeperTask.h"
@@ -28,6 +29,7 @@
 #include "portable.h"
 #include "portmacro.h"
 #include "projdefs.h"
+#include "stm32f103xe.h"
 #include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_def.h"
 #include "stm32f1xx_hal_gpio.h"
@@ -131,14 +133,15 @@ int main(void)
   configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vKeyTask, "key", 128, buzzerHandle, 3, NULL);
   configASSERT(xReturn == pdPASS);
-  xReturn = xTaskCreate(vMonitorMemory, "monitor memory",128,NULL,0, NULL);
+  xReturn = xTaskCreate(vMonitorMemory, "monitor memory",256,NULL,0, NULL);
   configASSERT(xReturn == pdPASS);
   lcdDMAHandle=xSemaphoreCreateBinary();
-  xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
-  configASSERT(xReturn == pdPASS);
+  // xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
+  // configASSERT(xReturn == pdPASS);
   uartGateKeeper=xQueueCreate(5, sizeof(UartMessage));
   xReturn = xTaskCreate(vGateKeeperTask, "gatekeeper",128,NULL,3, NULL);
   configASSERT(xReturn == pdPASS);
+  vDmmInit();
   vTaskStartScheduler();
   /* USER CODE END 2 */
 

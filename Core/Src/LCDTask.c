@@ -8,7 +8,6 @@
 #include "stm32f1xx_hal_spi.h"
 #include <stdbool.h>
 #include <stdint.h>
-#include "57.h"
 
 
 
