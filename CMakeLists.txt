@@ -51,6 +51,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/KeyTask.c
     Drivers/Key/Src/Key.c
     Drivers/Dmm/Src/Dmm.c
+    Drivers/LCD/Src/LCD.c
     Core/Src/MonitorTask.c
     Core/Src/PrintUtil.c
     Core/Src/BuzzerTask.c
@@ -68,6 +69,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Inc
     Drivers/Key/Inc
     Drivers/Dmm/Inc
+    Drivers/LCD/Inc
     Freertos/Include
     Freertos/portable/ARM_CM3
 )

@@ -72,7 +72,6 @@ UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
 TaskHandle_t buzzerHandle;
-SemaphoreHandle_t lcdDMAHandle;
 QueueHandle_t uartGateKeeper;
 /* USER CODE END PV */
 
@@ -133,15 +132,14 @@ int main(void)
   configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vKeyTask, "key", 128, buzzerHandle, 3, NULL);
   configASSERT(xReturn == pdPASS);
-  xReturn = xTaskCreate(vMonitorMemory, "monitor memory",256,NULL,0, NULL);
-  configASSERT(xReturn == pdPASS);
-  lcdDMAHandle=xSemaphoreCreateBinary();
-  // xReturn = xTaskCreate(vLCDTask, "lcd",128,NULL,4, NULL);
+  // xReturn = xTaskCreate(vMonitorMemory, "monitor memory",256,NULL,0, NULL);
   // configASSERT(xReturn == pdPASS);
   uartGateKeeper=xQueueCreate(5, sizeof(UartMessage));
   xReturn = xTaskCreate(vGateKeeperTask, "gatekeeper",128,NULL,3, NULL);
   configASSERT(xReturn == pdPASS);
-  vDmmInit();
+  vDmmInit(); 
+  xReturn = xTaskCreate(vLCDTask, "lcd", 320, NULL, 2, NULL);
+  configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
   /* USER CODE END 2 */
 
@@ -274,7 +272,7 @@ static void MX_SPI1_Init(void)
   /* SPI1 parameter configuration*/
   hspi1.Instance = SPI1;
   hspi1.Init.Mode = SPI_MODE_MASTER;
-  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi1.Init.Direction = SPI_DIRECTION_1LINE;
   hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
   hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
@@ -413,6 +411,9 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(GPIOC, led1_Pin|led3_Pin|Buzzer_Pin|LCD_RS_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, LCDRst_Pin|LCDBackLight_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : keyUp_Pin KeyDown_Pin key3_Pin key4_Pin
@@ -450,8 +451,9 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pin : LCD_NSS_Pin */
   GPIO_InitStruct.Pin = LCD_NSS_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(LCD_NSS_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : LCDRst_Pin LCDBackLight_Pin */
@@ -486,15 +488,6 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
     //       debounceTime=now;
     //  }
     //  portYIELD_FROM_ISR(higherPriorityTaskWoken); 
-}
-void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi){
-     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    if (hspi->Instance == SPI1)
-    {
-        // DMA 搬完所有的数据之后给信号
-        xSemaphoreGiveFromISR(lcdDMAHandle, &xHigherPriorityTaskWoken);
-        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
-    }
 }
 /* USER CODE END 4 */
 

@@ -1,115 +1,89 @@
 #include "LCDTask.h"
-#include "main.h"
-#include "portmacro.h"
-#include "projdefs.h"
-#include "stm32f1xx_hal.h"
-#include "stm32f1xx_hal_def.h"
-#include "stm32f1xx_hal_gpio.h"
-#include "stm32f1xx_hal_spi.h"
-#include <stdbool.h>
-#include <stdint.h>
+#include "Dmm.h"
+#include "LCD.h"
+#include "task.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
 
+// 下标与 Dmm.c 中 cGetDMMRange() 的返回值一致，限值单位为 V 或 Ω。
+static const struct {
+    const char *label;
+    float limit;
+} ranges[] = {
+    {"RANGE  50 V", 50}, {"RANGE  10 V", 10}, {"RANGE  2 V", 2},
+    {"RANGE  1 k" LCD_OHM, 1000}, {"RANGE  10 k" LCD_OHM, 10000},
+    {"RANGE  100 k" LCD_OHM, 100000}, {"RANGE  1 M" LCD_OHM, 1000000}
+};
 
-
-
-extern SemaphoreHandle_t lcdDMAHandle;
-
-void vLCDReset();
-void vLCDBackLightControl(uint8_t on);
-void vInitLCD();
-void vLCDTask(void *pvParameters);
-void vLCDOn();
-void vSendData(uint8_t *data,uint32_t size);
-//设置lcd显示行数，即列宽
-void vSetLCDDisplayRow(uint16_t start,uint16_t end);
-//设置lcd显示列数，即行宽
-void vSetLCDDisplayHeight(uint16_t start,uint16_t end);
-
-
-extern SPI_HandleTypeDef hspi1;
-void vLCDReset(){
-    //led复位
-    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_RESET);
-    HAL_Delay(1);
-    HAL_GPIO_WritePin(LCDRst_GPIO_Port, LCDRst_Pin, GPIO_PIN_SET);
-    HAL_Delay(5);
-}
-
-void vLCDBackLightControl(uint8_t on){
-    if(on == 0){
-        HAL_GPIO_WritePin(LCDBackLight_GPIO_Port, LCDBackLight_Pin, GPIO_PIN_RESET);
+static void formatReading(char *out, size_t capacity, DmmData data)
+{
+    const bool voltage = data.range <= 2;
+    const float magnitude = fabsf(data.result);
+    if (!isfinite(data.result) || magnitude > ranges[data.range].limit ||
+        (!voltage && data.result < 0)) {
+        sniprintf(out, capacity, "OL");
+        return;
     }
-    else if(on == 1){
-        HAL_GPIO_WritePin(LCDBackLight_GPIO_Port, LCDBackLight_Pin, GPIO_PIN_SET);
+
+    const char *unit = "V";
+    float value = magnitude;
+    int decimals = data.range == 0 ? 2 : 3;
+    if (!voltage) {
+        if (magnitude >= 999950.0f) {
+            value /= 1000000.0f;
+            unit = "M" LCD_OHM;
+        } else if (magnitude >= 999.95f) {
+            value /= 1000.0f;
+            unit = "k" LCD_OHM;
+        } else {
+            unit = LCD_OHM;
+        }
+        decimals = value < 10 ? 3 : (value < 100 ? 2 : 1);
     }
+
+    // 只用整数格式化，避免在另一个任务里同时调用浮点 printf。
+    const unsigned long factor = decimals == 3 ? 1000 : (decimals == 2 ? 100 : 10);
+    const unsigned long rounded = (unsigned long)(value * factor + 0.5f);
+    const char *sign = data.result < 0 && rounded != 0 ? "-" : "";
+    sniprintf(out, capacity, "%s%lu.%0*lu %s", sign, rounded / factor,
+              decimals, rounded % factor, unit);
 }
-void vInitLCD(){
-    //点亮lcd背部光源led   
-    vLCDBackLightControl(1);
-    //重置lcd
-    vLCDReset();
-    
-}
-void vLCDTask(void *pvParameters){
-    vLCDOn();
-    //lcd大小:320*240
-    vSetLCDDisplayRow(0, 319);
-    vSetLCDDisplayHeight(0, 239);
-    while (true) {
-        vSendCommand(0x2c);
-        //
+
+void vLCDTask(void *pvParameters)
+{
+    (void)pvParameters;
+    for (;;) {
+        if (!LCD_Init()) {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+
+        const char *lastRange = NULL;
+        char previous[16] = {0};
+        for (;;) {
+            // 同一份快照提供档位和读数，peek 不会取走串口任务的数据。
+            DmmData data = xGetDmmData();
+            const char *label = "RANGE  --";
+            char reading[16] = "--";
+            if (data.range < sizeof(ranges) / sizeof(ranges[0])) {
+                label = ranges[data.range].label;
+                formatReading(reading, sizeof(reading), data);
+            }
+            if (label != lastRange &&
+                !LCD_DrawCenteredLine(LCD_HEIGHT - 58, label, 2, LCD_CYAN)) {
+                break;
+            }
+            lastRange = label;
+            if (strcmp(previous, reading) != 0) {
+                if (!LCD_DrawCenteredLine(LCD_HEIGHT - 36, reading, 4, LCD_WHITE)) {
+                    break;
+                }
+                memcpy(previous, reading, sizeof(previous));
+            }
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        // SPI 传输失败时延迟重试，重新初始化后两行都重绘。
+        vTaskDelay(pdMS_TO_TICKS(500));
     }
-}
-void vLCDOn(){
-     vInitLCD();
-     //输入命令开机，退出睡眠模式
-     vSendCommand(0x11);
-     //延时等待开机
-     HAL_Delay(125);
-     //发送命令准备设置rgb格式
-    vSendCommand(0x3a);
-    uint8_t dataToSend[10];
-    dataToSend[0]=0x55;
-    //rgb格式设置为565，两个2字节表示1个像素
-    vSendData(dataToSend,1);
-    vSendCommand(0x29);
-}
-void vSendCommand(uint8_t cmd){
-     HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_RESET);
-     //rs设置为命令模式，0命令模式，1是数据模式
-     HAL_GPIO_WritePin(LCD_RS_GPIO_Port, LCD_RS_Pin, GPIO_PIN_RESET);
-     HAL_SPI_Transmit(&hspi1, &cmd, 1, HAL_MAX_DELAY);
-     HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_SET);   
-}
-void vSendData(uint8_t *data,uint32_t size){
-    HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_RESET);
-     //rs设置为数据模式，0命令模式，1是数据模式
-     HAL_GPIO_WritePin(LCD_RS_GPIO_Port, LCD_RS_Pin, GPIO_PIN_SET);
-      while (size > 0) {
-        uint16_t chunk = size > 32768 ? 32768 : (uint16_t)size;
-        //修改为dma方式,减少内存负载
-        HAL_SPI_Transmit_DMA(&hspi1, data, chunk);
-        xSemaphoreTake(lcdDMAHandle,portMAX_DELAY);
-        data += chunk;
-        size -= chunk;
-    }
-     HAL_GPIO_WritePin(LCD_NSS_GPIO_Port, LCD_NSS_Pin,GPIO_PIN_SET);   
-}
-void vSetLCDDisplayRow(uint16_t start,uint16_t end){
-    uint8_t dataToSend[4];
-    vSendCommand(0x2b);
-    dataToSend[0] = (uint8_t)(start >> 8);
-    dataToSend[1] = (uint8_t)start;
-    dataToSend[2] = (uint8_t)(end >> 8);
-    dataToSend[3] = (uint8_t)end;
-    vSendData(dataToSend, 4);
-}
-void vSetLCDDisplayHeight(uint16_t start,uint16_t end){
-    uint8_t dataToSend[4];
-    vSendCommand(0x2a);
-    dataToSend[0] = (uint8_t)(start >> 8);
-    dataToSend[1] = (uint8_t)start;
-    dataToSend[2] = (uint8_t)(end >> 8);
-    dataToSend[3] = (uint8_t)end;
-    vSendData(dataToSend, 4);
 }
