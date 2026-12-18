@@ -20,7 +20,12 @@ void vMonitorMemory(void *pvParameters){
         UartMessage uartMessage={.data={0}};
         sniprintf(uartMessage.data, sizeof(uartMessage.data), "currentHeapSize:%u, minHeapSize:%u \r\n", currentHeapSize,minHeapSize);
         UartMessage uartMessage1={.data={0}};
-        snprintf(uartMessage1.data, sizeof(uartMessage1.data), "adc result:%.5f\r\n", xGetDmmData().result);
+        DmmData data = xGetDmmData();
+        snprintf(uartMessage1.data, sizeof(uartMessage1.data),
+         "range:%d, value:%.5f %s\r\n",
+         data.range,
+         data.result,
+         data.range <= 2 ? "V" : "ohm");
         vPrint2Huart(&uartMessage);
         vPrint2Huart(&uartMessage1);
         //每2s发送一次内存使用情况

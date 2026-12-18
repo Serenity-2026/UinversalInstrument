@@ -23,7 +23,7 @@
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim3;
 QueueHandle_t emailBox4Dmm;
-alignas(4) static volatile uint16_t adcBuf[DMM_ADC_SAMPLES];
+alignas(4) static volatile uint16_t adcBuf[DMM_ADC_BUF_SIZE];
 void vDmmInit(void){
     emailBox4Dmm=xQueueCreate(1, sizeof(DmmData));
     //启动adc1与timer4
@@ -79,7 +79,10 @@ static float fGetDmmValue(uint8_t Range, float Vadc)
     }
     //电阻档
     else{
-
+        const float R3[] = {200.0f, 2.0e3f, 20.0e3f, 200.0e3f};
+        float R4 = (2.0f * Vadc - 2.0f) / (4.5f - 2.0f * Vadc) * R3[Range - 3];
+        float Rin = R4 * 1.0e6f / (1.0e6f - R4);
+        return Rin;
     }
 
     return 0.0f;
@@ -91,12 +94,22 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
         for(int i=0;i<DMM_ADC_SAMPLES;i++){
             cnt+=adcBuf[i];
         }
-         // 计算ADC平均采样值
-        float adcAverage = cnt / DMM_ADC_SAMPLES;
-        // 将ADC采样值转换为实际电压
-        float Vadc = adcAverage * 3.3f / 4095.0f;
+        uint32_t adcSum = 0;
+        uint32_t vrefSum = 0;
+        for(uint32_t i = 0; i < DMM_ADC_SAMPLES; i++)
+        {
+        adcSum  += adcBuf[2 * i];
+        vrefSum += adcBuf[2 * i + 1];
+        }
+        //adc检测平均值
+        float adcAverage =(float)adcSum / DMM_ADC_SAMPLES;
+        //参考电压平均值
+        float adcVrefAverage =(float)vrefSum / DMM_ADC_SAMPLES;
+        float vdda =DMM_VREFINT * 4095.0f / adcVrefAverage;
+        float Vadc =adcAverage * vdda / 4095.0f;
         BaseType_t woken = pdFALSE;
-        DmmData data={.range=cGetDMMRange(),.result=fGetDmmValue(cGetDMMRange(), Vadc)};
+        uint8_t range = cGetDMMRange();
+        DmmData data={.range=range,.result=fGetDmmValue(range, Vadc)};
         xQueueOverwriteFromISR(emailBox4Dmm, &data , &woken);
         portYIELD_FROM_ISR(woken);
   }
