@@ -10,7 +10,7 @@
 // 每个通道采样8次
 #define DMM_ADC_SAMPLES 8U
 // ADC扫描通道数量
-#define DMM_ADC_CHANNELS 2U
+#define DMM_ADC_CHANNELS 3U
 // DMA缓冲区长度
 #define DMM_ADC_BUF_SIZE \
     (DMM_ADC_SAMPLES * DMM_ADC_CHANNELS)
@@ -22,6 +22,8 @@ typedef struct{
     uint8_t range;
     //测量结果
     float result;
+    //稳压电源电压值
+    float vPwr;
 } DmmData;
 
 

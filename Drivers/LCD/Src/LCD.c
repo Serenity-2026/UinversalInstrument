@@ -8,12 +8,11 @@ extern SPI_HandleTypeDef hspi1;
 static SemaphoreHandle_t dmaDone;
 
 // 每批最多 60 列、高 28 像素。复用这块缓冲区清屏、刷新文字。
-#define LINE_WIDTH 240U
 #define BLOCK_WIDTH 60U
 #define MAX_SCALE 4U
 #define FONT_HEIGHT 7U
-_Static_assert(LINE_WIDTH % BLOCK_WIDTH == 0, "Line must contain whole DMA blocks");
-static uint8_t pixels[BLOCK_WIDTH * FONT_HEIGHT * MAX_SCALE * 2U];
+#define MAX_BOX_HEIGHT (FONT_HEIGHT * MAX_SCALE)
+static uint8_t pixels[BLOCK_WIDTH * MAX_BOX_HEIGHT * 2U];
 
 void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)
 {
@@ -112,7 +111,7 @@ bool LCD_Init(void)
 // 5×7 点阵，每个字节代表一列，最低位在上。
 static const uint8_t *glyph(char c)
 {
-    static const char alphabet[] = "0123456789.- RANGEVMkOL" LCD_OHM;
+    static const char alphabet[] = "0123456789.- RANGEVMkOL" LCD_OHM "PWDwr:";
     static const uint8_t font[][5] = {
         {0x3E,0x51,0x49,0x45,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
         {0x42,0x61,0x51,0x49,0x46}, {0x22,0x41,0x49,0x49,0x36},
@@ -126,6 +125,9 @@ static const uint8_t *glyph(char c)
         {0x1F,0x20,0x40,0x20,0x1F}, {0x7F,0x02,0x0C,0x02,0x7F}, // V M
         {0x7F,0x10,0x28,0x44,0x00}, {0x3E,0x41,0x41,0x41,0x3E}, // k O
         {0x7F,0x40,0x40,0x40,0x40}, {0x5E,0x61,0x01,0x61,0x5E}, // L Ω
+        {0x7F,0x09,0x09,0x09,0x06}, {0x3F,0x40,0x38,0x40,0x3F}, // P W
+        {0x7F,0x41,0x41,0x22,0x1C}, {0x3C,0x40,0x30,0x40,0x3C}, // D w
+        {0x7C,0x08,0x04,0x04,0x08}, {0x36,0x00,0x00,0x00,0x00}, // r :
     };
     _Static_assert(sizeof(alphabet) - 1 == sizeof(font) / sizeof(font[0]), "font");
     const char *p = strchr(alphabet, c);
@@ -134,53 +136,68 @@ static const uint8_t *glyph(char c)
 
 static unsigned glyphWidth(char c)
 {
-    if (c == '.') return 1;
+    if (c == '.' || c == ':') return 1;
     if (c == ' ') return 3;
     return 5;
 }
 
-bool LCD_DrawCenteredLine(uint16_t y, const char *text, uint8_t scale, uint16_t color)
+bool LCD_DrawTextBox(uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                     const char *text, uint8_t scale, uint16_t color, uint16_t background)
 {
-    const unsigned height = FONT_HEIGHT * scale;
-    if (!text || !scale || scale > MAX_SCALE || y + height > LCD_HEIGHT) {
+    const unsigned textHeight = FONT_HEIGHT * scale;
+    if (!text || !scale || !width || height < textHeight || height > MAX_BOX_HEIGHT ||
+        x + width > LCD_WIDTH || y + height > LCD_HEIGHT) {
         return false;
     }
     // 先把文字排成单色列，再按屏幕的扫描方向展开为 RGB565。
-    uint8_t columns[LINE_WIDTH] = {0};
-    unsigned width = 0;
+    uint8_t columns[LCD_WIDTH] = {0};
+    const unsigned gap = scale == 1 ? 2 : scale;
+    unsigned textWidth = 0;
     for (const char *p = text; *p; ++p) {
-        if (p != text) width += scale;
-        width += glyphWidth(*p) * scale;
-        if (width > LINE_WIDTH) return false;
+        if (p != text) textWidth += gap;
+        textWidth += glyphWidth(*p) * scale;
+        if (textWidth > width) return false;
     }
-    unsigned x = (LINE_WIDTH - width) / 2U;
+    unsigned offset = (width - textWidth) / 2U;
+    const unsigned top = (height - textHeight) / 2U;
     for (const char *p = text; *p; ++p) {
         const uint8_t *g = glyph(*p);
         if (!g) {
             return false;
         }
         for (unsigned j = 0; j < glyphWidth(*p); ++j) {
-            memset(&columns[x], g[j], scale);
-            x += scale;
+            memset(&columns[offset], g[j], scale);
+            offset += scale;
         }
-        x += scale;
+        offset += gap;
     }
 
-    if (!startWrite((LCD_WIDTH - LINE_WIDTH) / 2U, y, LINE_WIDTH, height)) {
+    if (!startWrite(x, y, width, height)) {
         return false;
     }
-    for (unsigned col = 0; col < LINE_WIDTH; ++col) {
-        unsigned index = (col % BLOCK_WIDTH) * height * 2U;
-        for (int bit = FONT_HEIGHT - 1; bit >= 0; --bit) {
-            uint16_t value = (columns[col] & (1U << bit)) ? color : 0;
-            for (unsigned n = 0; n < scale; ++n) {
-                pixels[index++] = value >> 8;
-                pixels[index++] = (uint8_t)value;
+    unsigned index = 0;
+    for (unsigned col = 0; col < width; ++col) {
+        for (int row = height - 1; row >= 0; --row) {
+            uint16_t value = background;
+            if ((unsigned)row >= top && (unsigned)row < top + textHeight &&
+                (columns[col] & (1U << ((row - top) / scale)))) {
+                value = color;
             }
+            pixels[index++] = value >> 8;
+            pixels[index++] = (uint8_t)value;
         }
-        if ((col + 1U) % BLOCK_WIDTH == 0 && !sendPixels(index)) {
-            return false;
+        // 矩形宽度不一定是 BLOCK_WIDTH 的整数倍，最后一批也要发送。
+        if ((col + 1U) % BLOCK_WIDTH == 0 || col + 1U == width) {
+            if (!sendPixels(index)) return false;
+            index = 0;
         }
     }
     return true;
+}
+
+bool LCD_DrawCenteredLine(uint16_t y, const char *text, uint8_t scale, uint16_t color)
+{
+    const uint16_t width = 240;
+    return LCD_DrawTextBox((LCD_WIDTH - width) / 2U, y, width, FONT_HEIGHT * scale,
+                           text, scale, color, 0);
 }

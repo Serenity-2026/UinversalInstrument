@@ -23,14 +23,16 @@
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim3;
 QueueHandle_t emailBox4Dmm;
-alignas(4) static volatile uint16_t adcBuf[DMM_ADC_BUF_SIZE];
+//第一维为采样次数，第二维为每次采样几个通道
+alignas(4) static volatile uint16_t adcBuf[DMM_ADC_SAMPLES][DMM_ADC_CHANNELS];
+
 void vDmmInit(void){
     emailBox4Dmm=xQueueCreate(1, sizeof(DmmData));
     //启动adc1与timer4
     //校准adc
     HAL_ADCEx_Calibration_Start(&hadc1);
     //以dma方式启动adc
-    HAL_ADC_Start_DMA(&hadc1, (uint32_t* )adcBuf,sizeof(adcBuf)/sizeof(adcBuf[0]));
+    HAL_ADC_Start_DMA(&hadc1, (uint32_t* )adcBuf,sizeof(adcBuf)/sizeof(adcBuf[0][0]));
     //注入外部启动信号
     HAL_TIM_Base_Start(&htim3);
 
@@ -66,6 +68,7 @@ static uint8_t cGetDMMRange(void)
         return 3; // 1k欧姆挡
     }
 }
+//根据档位及最后的电压值计算初始万用表读数
 static float fGetDmmValue(uint8_t Range, float Vadc)
 {
     if(Range <= 2) // 电压挡
@@ -89,27 +92,30 @@ static float fGetDmmValue(uint8_t Range, float Vadc)
 }
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
   if(hadc->Instance==ADC1){
-        //采样结束
-        float cnt=0;
-        for(int i=0;i<DMM_ADC_SAMPLES;i++){
-            cnt+=adcBuf[i];
-        }
+        //数字万用表采样结果
         uint32_t adcSum = 0;
+        //内部参考电源值
         uint32_t vrefSum = 0;
+        //内部稳压电源值
+        uint32_t vPwrSum = 0;
         for(uint32_t i = 0; i < DMM_ADC_SAMPLES; i++)
         {
-        adcSum  += adcBuf[2 * i];
-        vrefSum += adcBuf[2 * i + 1];
+        adcSum  += adcBuf[i][0];
+        vrefSum += adcBuf[i][1];
+        vPwrSum +=adcBuf[i][2];
         }
         //adc检测平均值
         float adcAverage =(float)adcSum / DMM_ADC_SAMPLES;
         //参考电压平均值
         float adcVrefAverage =(float)vrefSum / DMM_ADC_SAMPLES;
+        //稳压电源平均值
+        float adcPwrAverage =(float)vPwrSum / DMM_ADC_SAMPLES;
         float vdda =DMM_VREFINT * 4095.0f / adcVrefAverage;
-        float Vadc =adcAverage * vdda / 4095.0f;
+        float vadc =adcAverage * vdda / 4095.0f;
+        float vpwr =adcPwrAverage * vdda / 4095.0f * 13;
         BaseType_t woken = pdFALSE;
         uint8_t range = cGetDMMRange();
-        DmmData data={.range=range,.result=fGetDmmValue(range, Vadc)};
+        DmmData data={.range=range,.result=fGetDmmValue(range, vadc),.vPwr =vpwr} ;
         xQueueOverwriteFromISR(emailBox4Dmm, &data , &woken);
         portYIELD_FROM_ISR(woken);
   }
