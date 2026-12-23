@@ -1,6 +1,7 @@
 #include "LCDTask.h"
 #include "LCD.h"
 #include "RunModePanel.h"
+#include "ScalePanel.h"
 #include "GeneratorPanel.h"
 #include "event_groups.h"
 #include "task.h"
@@ -37,6 +38,13 @@ static const Panel panels[5] = {
         .deselect = RunModePanel_Deselect,
         .adjust = RunModePanel_Adjust,
         .draw = RunModePanel_Draw
+    },
+    [SCALE_PANEL_NUMBER] = {
+        .eventBit = LCD_EVENT_SCALE,
+        .select = ScalePanel_Select,
+        .deselect = ScalePanel_Deselect,
+        .adjust = ScalePanel_Adjust,
+        .draw = ScalePanel_Draw
     },
     [GENERATOR_PANEL_NUMBER] = {
         .eventBit = LCD_EVENT_GENERATOR,
