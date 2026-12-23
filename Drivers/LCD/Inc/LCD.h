@@ -12,10 +12,22 @@
 #define LCD_LIGHT_BLUE  0x8D9FU
 #define LCD_NAVY        0x10EAU
 #define LCD_OHM     "\x7F"  // 小字库中为 Ω 保留的单字节编码
-// 事件位只记录需要更新的区域，具体读数保存在 DMM 邮箱中。
+// 右侧预留四个面板。编号 1 至 4 从上往下排列，和 KEY1 至 KEY4 对应。
+#define LCD_PANEL_WIDTH      72U
+#define LCD_PANEL_X          (LCD_WIDTH - LCD_PANEL_WIDTH - 4U)
+#define LCD_PANEL_TOP(number) (6U + ((number) - 1U) * 59U)
+#define LCD_PANEL_TITLE_H    16U
+#define LCD_PANEL_ROW_H      17U
+#define LCD_PANEL_PINK       0xFCFFU
+#define LCD_PANEL_GRAY       0xCE79U
+#define LCD_PANEL_CURSOR     0x87DFU
+#define LCD_PANEL_INK        0x1083U
+
+// 事件位只记录需要更新的区域。读数在 DMM 邮箱中，菜单状态由各面板保存。
 #define LCD_EVENT_DMM   (1U << 0)  // bit0，右侧万用表档位和读数
 #define LCD_EVENT_PWR   (1U << 1)  // bit1，左侧稳压电源电压
-#define LCD_EVENT_ALL   (LCD_EVENT_DMM | LCD_EVENT_PWR)  // 两个区域的组合
+#define LCD_EVENT_GENERATOR (1U << 2)  // bit2，右下角信号发生器
+#define LCD_EVENT_ALL   (LCD_EVENT_DMM | LCD_EVENT_PWR | LCD_EVENT_GENERATOR)
 
 /**
  * @brief 在 LCD 任务中初始化屏幕并清屏。无输入参数，每次调用都会清除原有画面。

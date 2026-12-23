@@ -1,19 +1,11 @@
 #include "LCDTask.h"
 #include "LCD.h"
+#include "GeneratorPanel.h"
 #include "event_groups.h"
 #include "task.h"
 #include <math.h>
 #include <stdio.h>
 
-/*
- * 阅读顺序
- * 1. Dmm.c 的 HAL_ADC_ConvCpltCallback 把最新的 DmmData 写进邮箱。
- * 2. vLCDNotifyDmmFromISR 比较前后两次的显示值，申请设置相应的事件位。
- * 3. vLCDTask 收到事件，读一次邮箱，再把对应的数值格式化为文字。
- * 4. LCD.c 的 LCD_DrawTextBox 把文字转换成像素，交给 sendPixels 发送。
- *
- * 邮箱保存“最新读数是多少”，事件组记录“哪个区域需要重画”。
- */
 
 // 横屏坐标以左上角为原点。两个框的顶边都在第 208 行（从 0 开始）。
 #define STATUS_Y      (LCD_HEIGHT - 32U)
@@ -25,6 +17,91 @@
 
 // 任务创建事件组后，中断才能使用这个句柄。任务启动前它的值为 NULL。
 static EventGroupHandle_t volatile lcdEventGroup;
+
+// 右侧面板共用同一套按键分派逻辑。前三个函数由按键任务调用，draw 只由 LCD 任务调用。
+typedef struct {
+    EventBits_t eventBit;
+    bool (*select)(void);
+    bool (*deselect)(void);
+    bool (*adjust)(int direction);
+    bool (*draw)(bool fullRefresh);
+} Panel;
+
+// 新面板在此注册，并在 LCD.h 的 LCD_EVENT_ALL 中加入独立事件位。
+// 下标 0 留空，使 KEY1 至 KEY4 和下标直接对应。
+static const Panel panels[5] = {
+    [GENERATOR_PANEL_NUMBER] = {
+        .eventBit = LCD_EVENT_GENERATOR,
+        .select = GeneratorPanel_Select,
+        .deselect = GeneratorPanel_Deselect,
+        .adjust = GeneratorPanel_Adjust,
+        .draw = GeneratorPanel_Draw
+    }
+};
+static const Panel *activePanel;  // 仅按键任务使用，NULL 表示没有选中的面板。
+
+/**
+ * @brief 在按键任务中切换面板，同一个键重复按下时只移动面板内的光标。
+ * @param[in] number 按键编号 1 至 4。未注册的按键只移除原面板的光标。
+ * @return 无返回值。新旧面板的刷新位合并后一次发送。
+ */
+void vLCDSelectPanel(unsigned number)
+{
+    //检查按键编号，有效编号从 1 开始。
+    const unsigned maxKeyNumber = sizeof(panels) / sizeof(panels[0]) - 1U;
+    if (number < 1 || number > maxKeyNumber) {
+        return;
+    }
+
+    // 找到本次按键对应的面板。事件位为 0 表示这个键还没有绑定面板。
+    // 例如按下 KEY4 时，nextPanel 指向发生器面板。按下未绑定的键时它保持为 NULL。
+    const Panel *nextPanel = NULL;
+    if (panels[number].eventBit != 0) {
+        nextPanel = &panels[number];
+    }
+
+    // 如果已激活的panel!=按下的panel，说明需要取消选中，重绘2个面板，这里把现在的面板添加到重绘；等于则跳过此判断
+    EventBits_t refreshBits = 0;
+    if (activePanel != NULL && activePanel != nextPanel) {
+        const bool oldPanelChanged = activePanel->deselect();
+        if (oldPanelChanged) {
+            refreshBits |= activePanel->eventBit;
+        }
+    }
+
+    // 把按下的面板加入重绘，记住当前面板，供上下键调整参数。
+    activePanel = nextPanel;
+    if (activePanel != NULL) {
+        // 对发生器而言，这里调用 GeneratorPanel_Select()。
+        // 第一次按 KEY4 选中波形，继续按 KEY4 则在波形和频率之间切换。
+        const bool currentPanelChanged = activePanel->select();
+        if (currentPanelChanged) {
+            refreshBits |= activePanel->eventBit;
+        }
+    }
+
+    // 前面的 |= 保留了所有需要重绘的面板位，这里一次通知 LCD 任务。
+    // 如果事件组还没创建，LCD 任务启动时会按最新状态绘制所有面板。
+    if (refreshBits != 0 && lcdEventGroup != NULL) {
+        xEventGroupSetBits(lcdEventGroup, refreshBits);
+    }
+}
+
+/**
+ * @brief 将上下键交给当前面板，参数发生变化时请求局部刷新。
+ * @param[in] direction 上键为 +1，下键为 -1。
+ * @return 无返回值。按键任务不等待 SPI 或 DMA。
+ */
+void vLCDAdjustPanel(int direction)
+{
+    if (activePanel == NULL) {
+        return;
+    }
+    const bool changed = activePanel->adjust(direction);
+    if (changed && lcdEventGroup != NULL) {
+        xEventGroupSetBits(lcdEventGroup, activePanel->eventBit);
+    }
+}
 
 // 下标与 Dmm.c 中 cGetDMMRange() 的返回值一致，限值单位为 V 或 Ω。
 static const struct {
@@ -208,6 +285,52 @@ static void formatPower(char *out, size_t capacity, float volts)
 }
 
 /**
+ * @brief 用同一份邮箱快照更新底部两个读数。仅菜单变化时跳过邮箱。
+ * @param[in] bits 本次收到的 LCD 刷新事件位。
+ * @return true 表示刷新完成或无需更新，false 表示绘制失败。
+ */
+static bool drawReadings(EventBits_t bits)
+{
+    if (!(bits & (LCD_EVENT_PWR | LCD_EVENT_DMM))) {
+        return true;
+    }
+    const DmmData data = xGetDmmData();
+    if (bits & LCD_EVENT_PWR) {
+        char power[16];
+        formatPower(power, sizeof(power), data.vPwr);
+        if (!LCD_DrawTextBox(POWER_X, STATUS_Y, POWER_WIDTH, STATUS_HEIGHT,
+                             power, 1, LCD_NAVY, LCD_LIGHT_BLUE)) {
+            return false;
+        }
+    }
+    if (bits & LCD_EVENT_DMM) {
+        char reading[24];
+        formatReading(reading, sizeof(reading), data);
+        if (!LCD_DrawTextBox(DMM_X, STATUS_Y, DMM_WIDTH, STATUS_HEIGHT,
+                             reading, 1, LCD_NAVY, LCD_LIGHT_BLUE)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief 按各面板的事件位分派绘制请求，允许一次刷新多个面板。
+ * @param[in] bits 本次收到的 LCD 刷新事件位。
+ * @param[in] fullRefresh 清屏后第一次绘制传 true，要求面板同时补画静态内容。
+ * @return true 表示绘制完成或无需更新，false 表示有面板绘制失败。
+ */
+static bool drawPanels(EventBits_t bits, bool fullRefresh)
+{
+    for (unsigned i = 1; i < sizeof(panels) / sizeof(panels[0]); ++i) {
+        if ((bits & panels[i].eventBit) && !panels[i].draw(fullRefresh)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * @brief LCD 任务入口。初始化屏幕，然后等待事件、读取邮箱、重绘对应区域。
  * @param[in] pvParameters 由 xTaskCreate 传给任务的参数。本项目传 NULL，未使用。
  * @return 无返回值。任务一直运行，没有刷新请求时阻塞在 xEventGroupWaitBits。
@@ -224,32 +347,16 @@ void vLCDTask(void *pvParameters)
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
-        // 首次启动和故障恢复时，屏幕已清空，强制重绘两个区域。
+        // 首次启动和故障恢复时，屏幕已清空，重画所有读数和面板。
+        bool fullRefresh = true;
         xEventGroupSetBits(lcdEventGroup, LCD_EVENT_ALL);
         for (;;) {
             const EventBits_t bits = xEventGroupWaitBits(
                 lcdEventGroup, LCD_EVENT_ALL, pdTRUE, pdFALSE, portMAX_DELAY);
-            // 两位可以同时置位。共用一次邮箱快照，分别重绘。
-            const DmmData data = xGetDmmData();
-            // bit1 控制左侧电源框
-            if (bits & LCD_EVENT_PWR) {
-                char power[16];
-                formatPower(power, sizeof(power), data.vPwr);
-                if (!LCD_DrawTextBox(POWER_X, STATUS_Y, POWER_WIDTH, STATUS_HEIGHT,
-                                     power, 1, LCD_NAVY, LCD_LIGHT_BLUE)) {
-                    break;
-                }
+            if (!drawReadings(bits) || !drawPanels(bits, fullRefresh)) {
+                break;
             }
-            // bit0 控制右侧万用表框
-            if (bits & LCD_EVENT_DMM) {
-                char reading[24];
-                formatReading(reading, sizeof(reading), data);
-                if (!LCD_DrawTextBox(DMM_X, STATUS_Y, DMM_WIDTH, STATUS_HEIGHT,
-                                     reading, 1, LCD_NAVY, LCD_LIGHT_BLUE)) {
-                    break;
-                }
-            }
-            //更多bit待添加
+            fullRefresh = false;
         }
         // SPI 传输失败时延迟重试
         vTaskDelay(pdMS_TO_TICKS(500));

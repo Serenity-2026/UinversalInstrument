@@ -52,6 +52,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Drivers/Key/Src/Key.c
     Drivers/Dmm/Src/Dmm.c
     Drivers/LCD/Src/LCD.c
+    Drivers/LCD/Src/GeneratorPanel.c
     Core/Src/MonitorTask.c
     Core/Src/PrintUtil.c
     Core/Src/BuzzerTask.c

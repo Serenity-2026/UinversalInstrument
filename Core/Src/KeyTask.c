@@ -1,4 +1,5 @@
 #include "KeyTask.h"
+#include "LCDTask.h"
 #include "key.h"
 #include "FreeRTOS.h"
 #include "main.h"
@@ -27,9 +28,13 @@ static KeyInitTypeDef keyInitTypes[]={
    {.gpiox = keyUp_GPIO_Port,.gpioPin = keyUp_Pin,.vKeyPressCallback = vKeyUpPressCallback,.vKeyReleaseCallback = vKeyUpReleaseCallback},
    {.gpiox = KeyDown_GPIO_Port,.gpioPin = KeyDown_Pin,.vKeyPressCallback = vKeyDownPressCallback,.vKeyReleaseCallback = vKeyDownReleaseCallback},
 }; 
+/**
+ * @brief 每 10 ms 扫描按键并执行按键回调。启用蜂鸣器时同步通知按键状态。
+ * @param[in] pvParameters 蜂鸣器任务句柄。未创建蜂鸣器任务时传 NULL。
+ * @return 任务持续运行，不返回。
+ */
 void vKeyTask(void *pvParameters){
       const TaskHandle_t buzzerTaskHandle = pvParameters;
-      configASSERT(buzzerTaskHandle != NULL);
       //上次按键情况，初始为没有按下
       bool lastAnyPressed = false;
       int initSize=sizeof(keyInitTypes)/sizeof(keyInitTypes[0]);
@@ -44,8 +49,8 @@ void vKeyTask(void *pvParameters){
                currentAnyPressed = true;
             }
          }
-         //按键状态不相等时才发通知
-         if(currentAnyPressed != lastAnyPressed){
+         // 没有蜂鸣器任务时只跳过通知，按键扫描、LED 和菜单操作照常执行。
+         if(buzzerTaskHandle != NULL && currentAnyPressed != lastAnyPressed){
                xTaskNotify(buzzerTaskHandle, currentAnyPressed?1:0, eSetValueWithOverwrite);
          }
          lastAnyPressed = currentAnyPressed;
@@ -53,52 +58,28 @@ void vKeyTask(void *pvParameters){
      }
 }
 void vKey1PressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDSelectPanel(1);
 }
 void vKey2PressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDSelectPanel(2);
 }
 void vKey3PressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDSelectPanel(3);
 }
 void vKey4PressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDSelectPanel(4);
 }
 void vKeyUpPressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDAdjustPanel(+1);
 }
-void vKeyDownPressCallback(void){
-     //前期测试代码，按下按钮点亮/熄灭led1,pc1
-     if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_SET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_RESET);
-     }else if(HAL_GPIO_ReadPin(GPIOC,GPIO_PIN_1) == GPIO_PIN_RESET){
-        HAL_GPIO_WritePin(GPIOC,GPIO_PIN_1,GPIO_PIN_SET);
-     }
+void vKeyDownPressCallback(void){         
+    HAL_GPIO_TogglePin(led1_GPIO_Port, led1_Pin);
+    vLCDAdjustPanel(-1);
 }
 void vKey1ReleaseCallback(void){
 

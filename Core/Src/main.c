@@ -128,8 +128,8 @@ int main(void)
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
   BaseType_t xReturn;
-  xReturn = xTaskCreate(vBuzzerTask,"buzzer", 128, NULL, 3, &buzzerHandle);
-  configASSERT(xReturn == pdPASS);
+  // xReturn = xTaskCreate(vBuzzerTask,"buzzer", 128, NULL, 3, &buzzerHandle);
+  // configASSERT(xReturn == pdPASS);
   xReturn = xTaskCreate(vKeyTask, "key", 128, buzzerHandle, 3, NULL);
   configASSERT(xReturn == pdPASS);
   // xReturn = xTaskCreate(vMonitorMemory, "monitor memory",256,NULL,0, NULL);
