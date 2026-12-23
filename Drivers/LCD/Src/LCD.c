@@ -151,6 +151,39 @@ bool LCD_Init(void)
 }
 
 /**
+ * @brief 将一行或一列颜色转换为屏幕扫描顺序并发送。
+ * @param[in] x 左端或顶端的横坐标，单位为像素。
+ * @param[in] y 左端或顶端的纵坐标，单位为像素。
+ * @param[in] colors 按从左到右或从上到下排列的 RGB565 颜色数组。
+ * @param[in] length 像素个数。
+ * @param[in] vertical true 表示竖线，false 表示横线。
+ * @return 所有像素发送完成返回 true，参数或传输出错返回 false。
+ */
+bool LCD_DrawPixelLine(uint16_t x, uint16_t y, const uint16_t *colors,
+                       uint16_t length, bool vertical)
+{
+    const uint16_t width = vertical ? 1U : length;
+    const uint16_t height = vertical ? length : 1U;
+    if (colors == NULL || length == 0 || length * 2U > sizeof(pixels) ||
+        x + width > LCD_WIDTH || y + height > LCD_HEIGHT) {
+        return false;
+    }
+
+    const bool ready = startWrite(x, y, width, height);
+    if (!ready) {
+        return false;
+    }
+    // 横屏时屏幕逐列从下向上接收像素，竖线需要倒序发送。
+    for (unsigned i = 0; i < length; ++i) {
+        const unsigned index = vertical ? length - 1U - i : i;
+        const uint16_t color = colors[index];
+        pixels[2U * i] = color >> 8;
+        pixels[2U * i + 1U] = (uint8_t)color;
+    }
+    return sendPixels(length * 2U);
+}
+
+/**
  * @brief 从内置 5 × 7 点阵字库中查找一个字符。
  * @param[in] c 单字节字符，例如 'V' 或 '5'。
  * @return 指向 5 个只读字节的指针，每个字节代表一列，最低位在上。
@@ -159,7 +192,7 @@ bool LCD_Init(void)
 static const uint8_t *glyph(char c)
 {
     static const char alphabet[] = "0123456789.- RANGEVMkOL" LCD_OHM "PWDwr:"
-                                   "enatoFSiquTglHzdhcxyms";
+                                   "enatoFSiquTglHzdhcxymsC";
     static const uint8_t font[][5] = {
         {0x3E,0x51,0x49,0x45,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
         {0x42,0x61,0x51,0x49,0x46}, {0x22,0x41,0x49,0x49,0x36},
@@ -187,7 +220,7 @@ static const uint8_t *glyph(char c)
         {0x38,0x44,0x44,0x48,0x7F}, {0x7F,0x08,0x04,0x04,0x78}, // d h
         {0x38,0x44,0x44,0x44,0x20}, {0x44,0x28,0x10,0x28,0x44}, // c x
         {0x0C,0x50,0x50,0x50,0x3C}, {0x7C,0x04,0x18,0x04,0x78}, // y m
-        {0x48,0x54,0x54,0x54,0x20},                              // s
+        {0x48,0x54,0x54,0x54,0x20}, {0x3E,0x41,0x41,0x41,0x22}, // s C
     };
     _Static_assert(sizeof(alphabet) - 1 == sizeof(font) / sizeof(font[0]), "font");
     const char *p = strchr(alphabet, c);

@@ -2,6 +2,7 @@
 #include "LCD.h"
 #include "RunModePanel.h"
 #include "ScalePanel.h"
+#include "CursorPanel.h"
 #include "GeneratorPanel.h"
 #include "event_groups.h"
 #include "task.h"
@@ -45,6 +46,13 @@ static const Panel panels[5] = {
         .deselect = ScalePanel_Deselect,
         .adjust = ScalePanel_Adjust,
         .draw = ScalePanel_Draw
+    },
+    [CURSOR_PANEL_NUMBER] = {
+        .eventBit = LCD_EVENT_CURSOR,
+        .select = CursorPanel_Select,
+        .deselect = CursorPanel_Deselect,
+        .adjust = CursorPanel_Adjust,
+        .draw = CursorPanel_Draw
     },
     [GENERATOR_PANEL_NUMBER] = {
         .eventBit = LCD_EVENT_GENERATOR,
@@ -115,7 +123,12 @@ void vLCDAdjustPanel(int direction)
     }
     const bool changed = activePanel->adjust(direction);
     if (changed && lcdEventGroup != NULL) {
-        xEventGroupSetBits(lcdEventGroup, activePanel->eventBit);
+        EventBits_t refreshBits = activePanel->eventBit;
+        // 调整单位时，除了需要重绘自身外，游标面板、网格上的游标线和左上角读数也需要重新绘制
+        if (activePanel == &panels[SCALE_PANEL_NUMBER]) {
+            refreshBits |= LCD_EVENT_CURSOR;
+        }
+        xEventGroupSetBits(lcdEventGroup, refreshBits);
     }
 }
 
@@ -339,7 +352,11 @@ static bool drawReadings(EventBits_t bits)
 static bool drawPanels(EventBits_t bits, bool fullRefresh)
 {
     for (unsigned i = 1; i < sizeof(panels) / sizeof(panels[0]); ++i) {
-        if ((bits & panels[i].eventBit) && !panels[i].draw(fullRefresh)) {
+        if ((bits & panels[i].eventBit) == 0) {
+            continue;
+        }
+        const bool ok = panels[i].draw(fullRefresh);
+        if (!ok) {
             return false;
         }
     }

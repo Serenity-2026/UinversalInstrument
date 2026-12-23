@@ -54,6 +54,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Drivers/LCD/Src/LCD.c
     Drivers/LCD/Src/RunModePanel.c
     Drivers/LCD/Src/ScalePanel.c
+    Drivers/LCD/Src/CursorPanel.c
     Drivers/LCD/Src/GeneratorPanel.c
     Core/Src/MonitorTask.c
     Core/Src/PrintUtil.c
