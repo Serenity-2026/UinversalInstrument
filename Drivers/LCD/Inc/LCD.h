@@ -27,7 +27,8 @@
 #define LCD_EVENT_DMM   (1U << 0)  // bit0，右侧万用表档位和读数
 #define LCD_EVENT_PWR   (1U << 1)  // bit1，左侧稳压电源电压
 #define LCD_EVENT_GENERATOR (1U << 2)  // bit2，右下角信号发生器
-#define LCD_EVENT_ALL   (LCD_EVENT_DMM | LCD_EVENT_PWR | LCD_EVENT_GENERATOR)
+#define LCD_EVENT_RUN_MODE  (1U << 3)  // bit3，右上角运行模式
+#define LCD_EVENT_ALL   (LCD_EVENT_DMM | LCD_EVENT_PWR | LCD_EVENT_GENERATOR | LCD_EVENT_RUN_MODE)
 
 /**
  * @brief 在 LCD 任务中初始化屏幕并清屏。无输入参数，每次调用都会清除原有画面。

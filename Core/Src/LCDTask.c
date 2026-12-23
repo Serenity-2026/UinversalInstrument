@@ -1,5 +1,6 @@
 #include "LCDTask.h"
 #include "LCD.h"
+#include "RunModePanel.h"
 #include "GeneratorPanel.h"
 #include "event_groups.h"
 #include "task.h"
@@ -30,6 +31,13 @@ typedef struct {
 // 新面板在此注册，并在 LCD.h 的 LCD_EVENT_ALL 中加入独立事件位。
 // 下标 0 留空，使 KEY1 至 KEY4 和下标直接对应。
 static const Panel panels[5] = {
+    [RUN_MODE_PANEL_NUMBER] = {
+        .eventBit = LCD_EVENT_RUN_MODE,
+        .select = RunModePanel_Select,
+        .deselect = RunModePanel_Deselect,
+        .adjust = RunModePanel_Adjust,
+        .draw = RunModePanel_Draw
+    },
     [GENERATOR_PANEL_NUMBER] = {
         .eventBit = LCD_EVENT_GENERATOR,
         .select = GeneratorPanel_Select,
