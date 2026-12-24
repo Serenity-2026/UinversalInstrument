@@ -7,6 +7,7 @@
 #include "GeneratorPanel.h"
 #include "event_groups.h"
 #include "task.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -18,6 +19,12 @@
 #define POWER_WIDTH   88U
 #define DMM_X         (POWER_X + POWER_WIDTH + 12U)
 #define DMM_WIDTH     116U
+
+// 与黄色刻度标签共用中心线。左侧游标读数在 x=169 结束，网格从 y=50 开始。
+#define TRIG_X        (LCD_PANEL_X - 73U)
+#define TRIG_Y        34U
+#define TRIG_WIDTH    70U
+#define TRIG_HEIGHT   13U
 
 // 任务创建事件组后，中断才能使用这个句柄。任务启动前它的值为 NULL。
 static EventGroupHandle_t volatile lcdEventGroup;
@@ -219,9 +226,20 @@ static long powerCentivolts(float volts)
     return (long)(volts * 100.0f + 0.5f);
 }
 
+// 中断和 LCD 任务共用相同的取整规则。负值有效，INT_MIN 单独表示无读数。
+static int triggerCentivolts(float volts)
+{
+    // Trig:-9.99V 占 67 像素。异常值不能让文本越界导致整屏反复重启。
+    if (!isfinite(volts) || fabsf(volts) > 9.99f) {
+        return INT_MIN;
+    }
+    const int magnitude = (int)(fabsf(volts) * 100.0f + 0.5f);
+    return volts < 0.0f ? -magnitude : magnitude;
+}
+
 /**
  * @brief 在 ADC 的 DMA 完成中断中判断哪些显示内容发生变化，并请求设置事件位。
- * @param[in] data 指向刚写入邮箱的 DmmData，包含档位、万用表读数和电源电压。
+ * @param[in] data 指向刚写入邮箱的 DmmData，包含档位、万用表读数、电源电压和触发电平。
  * @param[in,out] woken 指向回调中的任务切换标志。回调最初将它设为 pdFALSE，
  *                     写邮箱和发送事件都可能将它设为 pdTRUE，表示应请求任务切换。
  * @return 无返回值。通知通过事件组传递，由 vLCDTask 负责绘制。
@@ -236,11 +254,13 @@ void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken)
     static uint8_t lastRange;
     static Reading lastReading;
     static long lastPower;
-    // 本地待发送的位，两个区域同时变化时为 0b11。
-    static EventBits_t pending; 
+    static int lastTrigger;
+    // 合并变化区域，事件队列满时保留以便下次重试。
+    static EventBits_t pending;
 
     const Reading reading = displayReading(*data);
     const long power = powerCentivolts(data->vPwr);
+    const int trigger = triggerCentivolts(data->vTrig);
     // |= 会保留已设置的其他位。即使数值相同，换档也要更新右侧档位文字。
     if (first || data->range != lastRange || reading.unit != lastReading.unit ||
         reading.decimals != lastReading.decimals || reading.rounded != lastReading.rounded) {
@@ -249,10 +269,14 @@ void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken)
     if (first || power != lastPower) {
         pending |= LCD_EVENT_PWR;
     }
+    if (first || trigger != lastTrigger) {
+        pending |= LCD_EVENT_TRIG;
+    }
     first = false;
     lastRange = data->range;
     lastReading = reading;
     lastPower = power;
+    lastTrigger = trigger;
 
     if (pending == 0) {
         return;
@@ -317,17 +341,38 @@ static void formatPower(char *out, size_t capacity, float volts)
     sniprintf(out, capacity, "Pwr:%ld.%02ldV", rounded / 100, rounded % 100);
 }
 
+// 先取整再判断正负，避免接近零时显示 -0.00V。
+static void formatTrigger(char *out, size_t capacity, float volts)
+{
+    const int value = triggerCentivolts(volts);
+    if (value == INT_MIN) {
+        sniprintf(out, capacity, "Trig:--V");
+        return;
+    }
+    const int magnitude = value < 0 ? -value : value;
+    const char sign = value < 0 ? '-' : (value > 0 ? '+' : ' ');
+    sniprintf(out, capacity, "Trig:%c%d.%02dV", sign, magnitude / 100, magnitude % 100);
+}
+
 /**
- * @brief 用同一份邮箱快照更新底部两个读数。仅菜单变化时跳过邮箱。
+ * @brief 用同一份邮箱快照更新触发电平和底部两个读数。仅菜单变化时跳过邮箱。
  * @param[in] bits 本次收到的 LCD 刷新事件位。
  * @return true 表示刷新完成或无需更新，false 表示绘制失败。
  */
 static bool drawReadings(EventBits_t bits)
 {
-    if (!(bits & (LCD_EVENT_PWR | LCD_EVENT_DMM))) {
+    if (!(bits & (LCD_EVENT_PWR | LCD_EVENT_DMM | LCD_EVENT_TRIG))) {
         return true;
     }
     const DmmData data = xGetDmmData();
+    if (bits & LCD_EVENT_TRIG) {
+        char trigger[16];
+        formatTrigger(trigger, sizeof(trigger), data.vTrig);
+        if (!LCD_DrawTextBox(TRIG_X, TRIG_Y, TRIG_WIDTH, TRIG_HEIGHT,
+                             trigger, 1, LCD_CYAN, 0)) {
+            return false;
+        }
+    }
     if (bits & LCD_EVENT_PWR) {
         char power[16];
         formatPower(power, sizeof(power), data.vPwr);

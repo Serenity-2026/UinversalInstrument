@@ -33,7 +33,7 @@ void vLCDAdjustPanel(int direction);
 void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken);
 
 /**
- * @brief FreeRTOS 的 LCD 任务入口，按事件更新底部读数和右侧面板。
+ * @brief FreeRTOS 的 LCD 任务入口，按事件更新触发电平、底部读数和右侧面板。
  * @param[in] pvParameters 创建任务时传入的参数，本项目传 NULL。
  * @return 任务持续运行，不返回。
  */
