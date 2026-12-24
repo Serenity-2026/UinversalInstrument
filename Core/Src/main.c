@@ -22,7 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "Dmm.h"
-#include "ScopeCapture.h"
+#include "WaveformCapture.h"
 #include "FreeRTOS.h"
 #include "FreeRTOSConfig.h"
 #include "GateKeeperTask.h"
@@ -146,7 +146,7 @@ int main(void)
   xReturn = xTaskCreate(vGateKeeperTask, "gatekeeper",128,NULL,3, NULL);
   configASSERT(xReturn == pdPASS);
   vDmmInit();
-  ScopeCapture_Init();
+  Waveform_Init();
   xReturn = xTaskCreate(vLCDTask, "lcd", 320, NULL, 2, NULL);
   configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
@@ -434,10 +434,10 @@ static void MX_TIM8_Init(void)
   htim8.Instance = TIM8;
   htim8.Init.Prescaler = 0;
   htim8.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim8.Init.Period = 79;
+  htim8.Init.Period = 62;
   htim8.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim8.Init.RepetitionCounter = 0;
-  htim8.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  htim8.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim8) != HAL_OK)
   {
     Error_Handler();
@@ -601,19 +601,12 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
-{
-    if (GPIO_Pin == PA3_EXTI_Pin) {
-        ScopeCapture_TriggerFromISR();
-    }
-}
-
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
     if (hadc->Instance == ADC1) {
         vDmmSampleCompleteFromISR();
     } else if (hadc->Instance == ADC3) {
-        ScopeCapture_CompleteFromISR();
+        Waveform_CompleteFromISR();
     }
 }
 /* USER CODE END 4 */

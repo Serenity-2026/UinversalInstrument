@@ -1,7 +1,7 @@
 #include "LCDTask.h"
 #include "LCD.h"
 #include "RunModePanel.h"
-#include "ScopeCapture.h"
+#include "WaveformCapture.h"
 #include "ScalePanel.h"
 #include "CursorPanel.h"
 #include "GeneratorPanel.h"
@@ -131,7 +131,7 @@ void vLCDAdjustPanel(int direction)
     }
     const bool changed = activePanel->adjust(direction);
     if (changed && activePanel == &panels[RUN_MODE_PANEL_NUMBER]) {
-        ScopeCapture_SetSingleShot(RunModePanel_GetMode() == RUN_MODE_ONE_SHOT);
+        Waveform_SetSingleShot(RunModePanel_GetMode() == RUN_MODE_ONE_SHOT);
     }
     if (changed && lcdEventGroup != NULL) {
         EventBits_t refreshBits = activePanel->eventBit;
