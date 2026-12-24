@@ -72,6 +72,9 @@ void Error_Handler(void);
 #define led1_GPIO_Port GPIOC
 #define led3_Pin GPIO_PIN_3
 #define led3_GPIO_Port GPIOC
+#define PA3_EXTI_Pin GPIO_PIN_3
+#define PA3_EXTI_GPIO_Port GPIOA
+#define PA3_EXTI_EXTI_IRQn EXTI3_IRQn
 #define PB12_Pin GPIO_PIN_12
 #define PB12_GPIO_Port GPIOB
 #define PB13_Pin GPIO_PIN_13

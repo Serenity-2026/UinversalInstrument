@@ -8,54 +8,39 @@
 #include "Dmm.h"
 #include "LCDTask.h"
 #include "FreeRTOS.h"
-#include "PrintUtil.h"
 #include "main.h"
-#include "portmacro.h"
-#include "stm32f103xe.h"
-#include "stm32f1xx_hal.h"
-#include "stm32f1xx_hal_adc.h"
-#include "stm32f1xx_hal_adc_ex.h"
-#include "stm32f1xx_hal_gpio.h"
-#include "stm32f1xx_hal_tim.h"
 #include <stdalign.h>
 #include <math.h>
 #include <stdint.h>
-#include <stdio.h>
-#include <string.h>
+#include "queue.h"
+
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim3;
-QueueHandle_t emailBox4Dmm;
-// 每行是一组采样。列顺序与 main.c 的 ADC Rank 1、2、3 完全对应。
-// adcBuf[i][0] 为 PB1 万用表，[1] 为内部参考 VREFINT，[2] 为 PB0 电源分压。
+static QueueHandle_t emailBox4Dmm;
+// 每行依次对应 ADC1 Rank 1~4：PB1 万用表、VREFINT、PB0 电源和 PA0 触发电压。
 alignas(4) static volatile uint16_t adcBuf[DMM_ADC_SAMPLES][DMM_ADC_CHANNELS];
 
-/**
- * @brief 在 main 中调用一次，先准备好邮箱，再启动 ADC1 的定时采样。无输入参数。
- * @return 无返回值。启动后由 TIM3 触发采样，DMA 写满缓冲区后进入 ADC 回调。
- */
-void vDmmInit(void){
-    emailBox4Dmm=xQueueCreate(1, sizeof(DmmData));
+void vDmmInit(void)
+{
+    emailBox4Dmm = xQueueCreate(1, sizeof(DmmData));
     configASSERT(emailBox4Dmm != NULL);
-    // 启动转换前先校准 ADC1。
-    HAL_ADCEx_Calibration_Start(&hadc1);
-    // 第二个参数传递数组首地址。第三个参数是传输次数，半字模式下共搬运 8 × 3 次。
-    HAL_ADC_Start_DMA(&hadc1, (uint32_t* )adcBuf,sizeof(adcBuf)/sizeof(adcBuf[0][0]));
-    // TIM3 每次产生更新事件，就通过 TRGO 触发 ADC1 顺序转换三个通道。
-    HAL_TIM_Base_Start(&htim3);
-
-
+    // TIM3 每次更新触发一行，循环 DMA 写完 8 × 4 个半字后产生完成中断。
+    if (hadc1.Init.NbrOfConversion != DMM_ADC_CHANNELS ||
+        HAL_ADCEx_Calibration_Start(&hadc1) != HAL_OK ||
+        HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adcBuf, DMM_ADC_BUF_SIZE) != HAL_OK ||
+        HAL_TIM_Base_Start(&htim3) != HAL_OK) {
+        Error_Handler();
+    }
 }
-/**
- * @brief 读取最新的万用表档位、测量值和电源电压。无输入参数，仅供任务调用。
- * @return 一份 DmmData 副本。邮箱为空时 range 为 UINT8_MAX，两个浮点字段为 NAN。
- * @note xQueuePeek 的等待时间为 0，立即返回。读取后，其他任务仍可读取同一份数据。
- */
-DmmData xGetDmmData(void){
-    // 首次采样前邮箱为空，避免把未测量的值显示为 0 V。
-    DmmData data={.range=UINT8_MAX, .result=NAN, .vPwr=NAN};
-    xQueuePeek(emailBox4Dmm,&data,0);
+
+DmmData xGetDmmData(void)
+{
+    // 尚未收到完整采样时，避免把缺失的读数显示为 0 V。
+    DmmData data = {.range = UINT8_MAX, .result = NAN, .vPwr = NAN, .vTrig = NAN};
+    xQueuePeek(emailBox4Dmm, &data, 0);
     return data;
 }
+
 /**
  * @brief 读取档位开关对应的 GPIO 电平。无输入参数。
  * @return 0 至 2 分别对应 50 V、10 V、2 V。3 至 6 分别对应 1 kΩ、10 kΩ、100 kΩ、1 MΩ。
@@ -115,44 +100,37 @@ static float fGetDmmValue(uint8_t Range, float Vadc)
 
     return 0.0f;
 }
-/**
- * @brief DMA 写完 8 组采样后，HAL 在中断中调用此函数，计算平均读数并通知 LCD。
- * @param[in] hadc 完成本次采样的 ADC 句柄地址。只有 ADC1 的数据会在这里处理。
- * @return 无返回值。测量结果写入 emailBox4Dmm，刷新请求由 vLCDNotifyDmmFromISR 发出。
- * @note 事件组只传递需要刷新的区域，电压和电阻的具体数值通过邮箱传递。
- */
-void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc){
-  if(hadc->Instance==ADC1){
-        // 三个通道分别求和。此时数组里的值是 12 位 ADC 读数，范围为 0 到 4095。
-        uint32_t adcSum = 0;
-        // 内部参考通道 VREFINT 的读数之和。
-        uint32_t vrefSum = 0;
-        // 稳压电源经过分压后的通道读数之和。
-        uint32_t vPwrSum = 0;
-        for(uint32_t i = 0; i < DMM_ADC_SAMPLES; i++)
-        {
+
+void vDmmSampleCompleteFromISR(void)
+{
+    uint32_t adcSum = 0, vrefSum = 0, vPwrSum = 0, trigSum = 0;
+    for (uint32_t i = 0; i < DMM_ADC_SAMPLES; i++) {
         adcSum  += adcBuf[i][0];
         vrefSum += adcBuf[i][1];
-        vPwrSum +=adcBuf[i][2];
-        }
-        // 先转换为 float 再除以 8，保留平均值中的小数部分。
-        float adcAverage =(float)adcSum / DMM_ADC_SAMPLES;
-        float adcVrefAverage =(float)vrefSum / DMM_ADC_SAMPLES;
-        float adcPwrAverage =(float)vPwrSum / DMM_ADC_SAMPLES;
-        // 根据内部参考电压的典型值 1.2 V 和对应的 ADC 读数，估算本次 VDDA。
-        float vdda =DMM_VREFINT * 4095.0f / adcVrefAverage;
-        // vadc 是 PB1 引脚电压。vpwr 在 PB0 引脚电压的基础上乘 13，还原电源输出。
-        float vadc =adcAverage * vdda / 4095.0f;
-        float vpwr =adcPwrAverage * vdda / 4095.0f * 13;
-        // 写邮箱和发送事件共用 woken。只在中断末尾判断一次是否需要请求任务切换。
-        BaseType_t woken = pdFALSE;
-        uint8_t range = cGetDMMRange();
-        DmmData data={.range=range,.result=fGetDmmValue(range, vadc),.vPwr =vpwr} ;
-        // 先发布最新数据，再通知 LCD 需要重绘的区域。
-        xQueueOverwriteFromISR(emailBox4Dmm, &data, &woken);
-        vLCDNotifyDmmFromISR(&data, &woken);
-        portYIELD_FROM_ISR(woken);
-  }
-}       
+        vPwrSum += adcBuf[i][2];
+        trigSum += adcBuf[i][3];
+    }
 
+    // 利用片内 1.2 V 参考估算 VDDA。参考读数为零时不能进行电压换算。
+    const float adcVrefAverage = (float)vrefSum / DMM_ADC_SAMPLES;
+    const float vdda = vrefSum ? DMM_VREFINT * 4095.0f / adcVrefAverage : NAN;
+    const float vadc = (float)adcSum / DMM_ADC_SAMPLES / 4095.0f * vdda;
+    const float vpwr = (float)vPwrSum / DMM_ADC_SAMPLES / 4095.0f * vdda * 13.0f;
 
+    // PA0 接比较器负端。正端的 R16、R11 等阻分压，翻转时 Vpa0 = (Vin + 2.5 V) / 2。
+    const float adcTrigAverage = (float)trigSum / DMM_ADC_SAMPLES;
+    const float vPa0 = adcTrigAverage / 4095.0f * vdda;
+    const uint8_t range = cGetDMMRange();
+    const DmmData data = {
+        .range = range,
+        .result = fGetDmmValue(range, vadc),
+        .vPwr = vpwr,
+        .vTrig = 2.0f * vPa0 - 2.5f
+    };
+
+    // 先发布快照，再通知 LCD 任务。所有读数共用一次任务切换请求。
+    BaseType_t woken = pdFALSE;
+    xQueueOverwriteFromISR(emailBox4Dmm, &data, &woken);
+    vLCDNotifyDmmFromISR(&data, &woken);
+    portYIELD_FROM_ISR(woken);
+}

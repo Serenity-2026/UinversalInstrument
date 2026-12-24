@@ -1,6 +1,7 @@
 #include "LCDTask.h"
 #include "LCD.h"
 #include "RunModePanel.h"
+#include "ScopeCapture.h"
 #include "ScalePanel.h"
 #include "CursorPanel.h"
 #include "GeneratorPanel.h"
@@ -122,6 +123,9 @@ void vLCDAdjustPanel(int direction)
         return;
     }
     const bool changed = activePanel->adjust(direction);
+    if (changed && activePanel == &panels[RUN_MODE_PANEL_NUMBER]) {
+        ScopeCapture_SetSingleShot(RunModePanel_GetMode() == RUN_MODE_ONE_SHOT);
+    }
     if (changed && lcdEventGroup != NULL) {
         EventBits_t refreshBits = activePanel->eventBit;
         // 调整单位时，除了需要重绘自身外，游标面板、网格上的游标线和左上角读数也需要重新绘制
