@@ -3,6 +3,7 @@
 #include "ScalePanel.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include <math.h>
 #include <stdio.h>
 
 // 8 × 6 格。时间从左边界起算，电压从水平中线起算，向上为正。
@@ -11,7 +12,9 @@ enum {
     X_PIXELS_PER_DIV = 28, Y_PIXELS_PER_DIV = 25,
     GRID_WIDTH = 8 * X_PIXELS_PER_DIV,
     GRID_HEIGHT = 6 * Y_PIXELS_PER_DIV,
-    ZERO_Y = GRID_HEIGHT / 2
+    ZERO_Y = GRID_HEIGHT / 2,
+    TRIG_ABOVE = ZERO_Y + 1, TRIG_BELOW = -ZERO_Y - 1,
+    TRIG_NONE = ZERO_Y + 2
 };
 
 #define GRID_COLOR     0x2945U
@@ -28,7 +31,50 @@ typedef enum {
 typedef struct {
     CursorId selected;
     int position[CURSOR_COUNT];  // 单位为像素，x 相对左边界，y 相对零电压线
+    int trigger; // LCD 任务计算的像素偏移量，正值向上。超出网格用 TRIG_* 标记。
 } CursorState;
+
+static float triggerVolts = NAN;
+
+void CursorPanel_SetTriggerVoltage(float volts)
+{
+    triggerVolts = volts;
+}
+
+static int triggerOffset(unsigned mvPerDiv)
+{
+    if (!isfinite(triggerVolts) || mvPerDiv == 0) {
+        return TRIG_NONE;
+    }
+    // 每格 25 像素。用整数微伏取整，避免 2.34 V 等半像素位置的浮点舍入误差。
+    const unsigned uvPerPixel = mvPerDiv * 1000U / Y_PIXELS_PER_DIV;
+    const float magnitudeUv = fabsf(triggerVolts) * 1000000.0f;
+    if (magnitudeUv > ZERO_Y * uvPerPixel + 0.5f) {
+        return triggerVolts > 0 ? TRIG_ABOVE : TRIG_BELOW;
+    }
+    const unsigned uv = (unsigned)(magnitudeUv + 0.5f);
+    const int offset = (uv + uvPerPixel / 2U) / uvPerPixel;
+    return triggerVolts < 0 ? -offset : offset;
+}
+
+// 超量程时只在网格左侧画方向箭头，不把实际电平误画在边界上。
+static bool drawTriggerArrow(int position, bool visible)
+{
+    const bool above = position == TRIG_ABOVE;
+    const int top = above ? GRID_TOP : GRID_TOP + GRID_HEIGHT - 6;
+    for (int row = 0; row < 7; ++row) {
+        uint16_t pixels[7] = {0};
+        if (visible) {
+            const int depth = above ? row : 6 - row;
+            pixels[3] = LCD_CYAN;
+            if (depth <= 3) {
+                pixels[3 - depth] = pixels[3 + depth] = LCD_CYAN;
+            }
+        }
+        if (!LCD_DrawPixelLine(0, top + row, pixels, 7, false)) return false;
+    }
+    return true;
+}
 
 // 只有按键任务写入。初始时间位置为 2.5 和 4.5 格，电压位置为 +2 和 -2 格。
 static CursorState cursors = {
@@ -156,7 +202,10 @@ static bool drawGridLine(const CursorState *state, bool vertical, int position)
         const bool first = x == state->position[CURSOR_X1] || y == ZERO_Y - state->position[CURSOR_Y1];
         const bool second = x == state->position[CURSOR_X2] || y == ZERO_Y - state->position[CURSOR_Y2];
 
-        if (first && second) {
+        // 虚线间隙保留底下的网格、零线和游标。重画竖线时也使用同一规则。
+        if (y == ZERO_Y - state->trigger && x % 8 < 5) {
+            colors[i] = LCD_CYAN;
+        } else if (first && second) {
             // 两线重合时交替显示两种颜色，仍能看出有两条线。
             colors[i] = (x + y) % 2 == 0 ? PAIR_1_COLOR : PAIR_2_COLOR;
         } else if (first) {
@@ -196,6 +245,22 @@ static bool drawCursorLines(const CursorState *previous, const CursorState *curr
             if (!ok) {
                 return false;
             }
+        }
+    }
+
+    if (fullRefresh || current->trigger != previous->trigger) {
+        // 用新状态重算旧行，恢复被虚线覆盖的像素。
+        if (!fullRefresh && previous->trigger != TRIG_NONE) {
+            const int old = previous->trigger;
+            ok = (old == TRIG_ABOVE || old == TRIG_BELOW)
+                ? drawTriggerArrow(old, false) : drawGridLine(current, false, old);
+            if (!ok) return false;
+        }
+        if (current->trigger != TRIG_NONE) {
+            const int next = current->trigger;
+            ok = (next == TRIG_ABOVE || next == TRIG_BELOW)
+                ? drawTriggerArrow(next, true) : drawGridLine(current, false, next);
+            if (!ok) return false;
         }
     }
 
@@ -324,13 +389,14 @@ bool CursorPanel_Draw(bool fullRefresh)
     static unsigned lastMvPerDiv;
 
     taskENTER_CRITICAL();
-    const CursorState current = cursors;
+    CursorState current = cursors;
     taskEXIT_CRITICAL();
 
     // Scale 表中所有档位都是整数微秒和整数毫伏，先还原为整数再计算游标读数。
     const ScaleSettings settings = ScalePanel_GetSettings();
     const unsigned usPerDiv = (unsigned)(settings.secondsPerDiv * 1000000.0f + 0.5f);
     const unsigned mvPerDiv = (unsigned)(settings.voltsPerDiv * 1000.0f + 0.5f);
+    current.trigger = triggerOffset(mvPerDiv);
     bool ok;
     if (fullRefresh || displayed.selected != current.selected) {
         ok = drawCursorMenu(displayed.selected, current.selected, fullRefresh);

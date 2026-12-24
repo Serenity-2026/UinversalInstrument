@@ -24,8 +24,11 @@ bool CursorPanel_Deselect(void);
  */
 bool CursorPanel_Adjust(int direction);
 
+// 仅供 LCD 任务调用。下一次绘制按纵轴档位定位触发线，NAN 表示暂时没有有效读数。
+void CursorPanel_SetTriggerVoltage(float volts);
+
 /**
- * @brief 在 LCD 任务中更新面板、网格游标和左上角读数。
+ * @brief 在 LCD 任务中更新面板、网格游标、触发线和左上角读数。
  * @param[in] fullRefresh 首次启动或清屏后传 true，平时传 false 只更新变化的部分。
  * @return 所有绘制成功返回 true，任一传输失败返回 false。
  */

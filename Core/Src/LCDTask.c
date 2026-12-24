@@ -254,13 +254,13 @@ void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken)
     static uint8_t lastRange;
     static Reading lastReading;
     static long lastPower;
-    static int lastTrigger;
+    static float lastTriggerVolts;
     // 合并变化区域，事件队列满时保留以便下次重试。
     static EventBits_t pending;
 
     const Reading reading = displayReading(*data);
     const long power = powerCentivolts(data->vPwr);
-    const int trigger = triggerCentivolts(data->vTrig);
+
     // |= 会保留已设置的其他位。即使数值相同，换档也要更新右侧档位文字。
     if (first || data->range != lastRange || reading.unit != lastReading.unit ||
         reading.decimals != lastReading.decimals || reading.rounded != lastReading.rounded) {
@@ -269,14 +269,19 @@ void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken)
     if (first || power != lastPower) {
         pending |= LCD_EVENT_PWR;
     }
-    if (first || trigger != lastTrigger) {
+    // 细档位下不足 0.01 V 也可能跨过多个像素，网格和文字分别判断。
+    if (first || (data->vTrig != lastTriggerVolts &&
+                  (isfinite(data->vTrig) || isfinite(lastTriggerVolts)))) {
+        pending |= LCD_EVENT_CURSOR;
+    }
+    if (first || triggerCentivolts(data->vTrig) != triggerCentivolts(lastTriggerVolts)) {
         pending |= LCD_EVENT_TRIG;
     }
     first = false;
     lastRange = data->range;
     lastReading = reading;
     lastPower = power;
-    lastTrigger = trigger;
+    lastTriggerVolts = data->vTrig;
 
     if (pending == 0) {
         return;
@@ -355,16 +360,19 @@ static void formatTrigger(char *out, size_t capacity, float volts)
 }
 
 /**
- * @brief 用同一份邮箱快照更新触发电平和底部两个读数。仅菜单变化时跳过邮箱。
+ * @brief 用同一份邮箱快照更新触发线、触发电平和底部两个读数。
  * @param[in] bits 本次收到的 LCD 刷新事件位。
  * @return true 表示刷新完成或无需更新，false 表示绘制失败。
  */
 static bool drawReadings(EventBits_t bits)
 {
-    if (!(bits & (LCD_EVENT_PWR | LCD_EVENT_DMM | LCD_EVENT_TRIG))) {
+    if (!(bits & (LCD_EVENT_PWR | LCD_EVENT_DMM | LCD_EVENT_TRIG | LCD_EVENT_CURSOR))) {
         return true;
     }
     const DmmData data = xGetDmmData();
+    if (bits & LCD_EVENT_CURSOR) {
+        CursorPanel_SetTriggerVoltage(data.vTrig);
+    }
     if (bits & LCD_EVENT_TRIG) {
         char trigger[16];
         formatTrigger(trigger, sizeof(trigger), data.vTrig);
