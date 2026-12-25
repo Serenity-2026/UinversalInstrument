@@ -7,42 +7,36 @@
 
 #ifndef DMM_H
 #define DMM_H
-// 每个通道采样8次
-#define DMM_ADC_SAMPLES 8U
-// ADC扫描通道数量
-#define DMM_ADC_CHANNELS 4U
-// DMA 缓冲区的半字个数。每组 4 个通道，共 8 组，合计 32 个 uint16_t。
-#define DMM_ADC_BUF_SIZE \
-    (DMM_ADC_SAMPLES * DMM_ADC_CHANNELS)
-// 内部参考电压典型值
-#define DMM_VREFINT 1.2f
 #include "main.h"
-// 邮箱长度为 1。每次采样完成后，所有字段一起更新。
+
+// 每个通道采样 8 次
+#define DMM_ADC_SAMPLES 8U
+// ADC1 扫描万用表、内部参考、稳压电源和触发电压 4 个通道
+#define DMM_ADC_CHANNELS 4U
+// DMA 缓冲区长度，单位为 uint16_t
+#define DMM_ADC_BUF_SIZE (DMM_ADC_SAMPLES * DMM_ADC_CHANNELS)
+// 内部参考电压典型值，单位为 V
+#define DMM_VREFINT 1.2f
+
+// 邮箱中保存的一组测量结果
 typedef struct{
-    // 0、1、2 为 50 V、10 V、2 V 档。3 至 6 为 1 kΩ、10 kΩ、100 kΩ、1 MΩ 档。
+    // 档位，0 到 2 为电压档，3 到 6 为电阻档
     uint8_t range;
-    // 万用表输入端的实际读数，电压档单位 V，电阻档单位 Ω。
+    // 万用表测量结果，电压单位为 V，电阻单位为 Ω
     float result;
-    // 稳压电源输出电压，单位 V，已经还原分压比。
+    // 稳压电源输出电压，单位为 V
     float vPwr;
-    // 示波器触发电平，单位 V。已还原偏置和二分之一的缩放，按前端 1 倍档计算。
+    // 示波器触发电平，单位为 V
     float vTrig;
 } DmmData;
 
-
-/**
- * @brief 创建 DMM 邮箱，启动 ADC1、DMA 和 TIM3。启动时调用一次，无输入参数。
- * @return 无返回值。采样完成后，结果由 ADC 回调写入邮箱。
- */
+// 创建邮箱，启动 ADC1、DMA 和 TIM3
 void vDmmInit(void);
 
-// 由 ADC1 的 DMA 完成中断调用，发布一组测量结果。
-void vDmmSampleCompleteFromISR(void);
-
-/**
- * @brief 从任务中读取最新的一组测量值，无输入参数，不等待也不移除邮箱内容。
- * @return 一份 DmmData 副本。首次采样前 range 为 UINT8_MAX，各电压和测量值为 NAN。
- */
+// 在任务中读取邮箱中的最新测量结果
 DmmData xGetDmmData(void);
+
+// ADC1 采样完成后，在中断中计算测量结果并通知 LCD
+void vDmmSampleCompleteFromISR(void);
 
 #endif /* DMM_H */
