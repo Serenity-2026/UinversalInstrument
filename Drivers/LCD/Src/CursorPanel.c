@@ -36,7 +36,7 @@ typedef struct {
 
 static float triggerVolts = NAN;
 
-void CursorPanel_SetTriggerVoltage(float volts)
+void vCursorPanelSetTriggerVoltage(float volts)
 {
     triggerVolts = volts;
 }

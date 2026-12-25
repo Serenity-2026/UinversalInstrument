@@ -30,7 +30,7 @@ bool RunModePanel_Deselect(void);
 bool RunModePanel_Adjust(int direction);
 
 /**
- * @brief 供示波器采集任务读取面板设置。无输入参数。
+ * @brief 供按键任务和 ADC3 的 DMA 完成中断读取运行模式。
  * @return 当前模式 RUN_MODE_AUTO 或 RUN_MODE_ONE_SHOT。读取不会改变模式。
  */
 RunMode RunModePanel_GetMode(void);

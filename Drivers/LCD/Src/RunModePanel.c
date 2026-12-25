@@ -5,7 +5,8 @@
 
 // 本面板只有一个参数。用布尔值记录光标是否可见，模式独立保存。
 static bool isSelected = false;
-static RunMode currentMode = RUN_MODE_AUTO;
+// 按键任务修改运行模式，LCD 任务和 ADC3 的 DMA 完成中断共用这一份设置。
+static volatile RunMode currentMode = RUN_MODE_AUTO;
 
 /**
  * @brief 选中模式行。无输入参数。重复按 KEY1 不切换模式。
@@ -54,16 +55,13 @@ bool RunModePanel_Adjust(int direction)
 }
 
 /**
- * @brief 从任务中读取运行模式。无输入参数。
- * @return 当前模式的副本，未选中面板时仍然有效。
+ * @brief 任务和 DMA 中断共用此函数，只读取一次 currentMode。
  */
 RunMode RunModePanel_GetMode(void)
 {
-    taskENTER_CRITICAL();
-    const RunMode mode = currentMode;
-    taskEXIT_CRITICAL();
-    return mode;
+    return currentMode;
 }
+
 
 /**
  * @brief 在右上角绘制标题和居中的模式行，淡蓝色表示当前选中。

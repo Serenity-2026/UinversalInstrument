@@ -146,7 +146,7 @@ int main(void)
   xReturn = xTaskCreate(vGateKeeperTask, "gatekeeper",128,NULL,3, NULL);
   configASSERT(xReturn == pdPASS);
   vDmmInit();
-  Waveform_Init();
+  vWaveformInit();
   xReturn = xTaskCreate(vLCDTask, "lcd", 320, NULL, 2, NULL);
   configASSERT(xReturn == pdPASS);
   vTaskStartScheduler();
@@ -601,12 +601,14 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+//adc1 ->数据捕捉
+//adc3 ->波形检测，
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
     if (hadc->Instance == ADC1) {
         vDmmSampleCompleteFromISR();
     } else if (hadc->Instance == ADC3) {
-        Waveform_CompleteFromISR();
+        vWaveformCompleteFromISR();
     }
 }
 /* USER CODE END 4 */

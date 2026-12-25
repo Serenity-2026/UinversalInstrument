@@ -131,7 +131,10 @@ void vLCDAdjustPanel(int direction)
     }
     const bool changed = activePanel->adjust(direction);
     if (changed && activePanel == &panels[RUN_MODE_PANEL_NUMBER]) {
-        Waveform_SetSingleShot(RunModePanel_GetMode() == RUN_MODE_ONE_SHOT);
+        // 单次采集完成后 EXTI3 已关闭，切回自动模式时恢复等待触发。
+        if (RunModePanel_GetMode() == RUN_MODE_AUTO) {
+            vWaveformResumeIfHeld();
+        }
     }
     if (changed && lcdEventGroup != NULL) {
         EventBits_t refreshBits = activePanel->eventBit;
@@ -371,7 +374,7 @@ static bool drawReadings(EventBits_t bits)
     }
     const DmmData data = xGetDmmData();
     if (bits & LCD_EVENT_CURSOR) {
-        CursorPanel_SetTriggerVoltage(data.vTrig);
+        vCursorPanelSetTriggerVoltage(data.vTrig);
     }
     if (bits & LCD_EVENT_TRIG) {
         char trigger[16];
@@ -443,7 +446,8 @@ void vLCDTask(void *pvParameters)
         for (;;) {
             const EventBits_t bits = xEventGroupWaitBits(
                 lcdEventGroup, LCD_EVENT_ALL, pdTRUE, pdFALSE, portMAX_DELAY);
-            if (!drawReadings(bits) || !drawPanels(bits, fullRefresh)) {
+            // 根据eventgroup哪一bit为0决定重绘哪个区域
+                if (!drawReadings(bits) || !drawPanels(bits, fullRefresh)) {
                 break;
             }
             fullRefresh = false;

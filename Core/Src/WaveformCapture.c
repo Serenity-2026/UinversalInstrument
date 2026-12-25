@@ -1,14 +1,21 @@
 #include "WaveformCapture.h"
+#include "RunModePanel.h"
 #include "main.h"
 #include "task.h"
 #include <stdalign.h>
 
 extern ADC_HandleTypeDef hadc3;
 extern TIM_HandleTypeDef htim8;
-
-typedef enum { NOT_READY, WAITING_EDGE, SAMPLING, FRAME_HELD } CaptureState;
+//NOT_READY	0	尚未初始化完成
+//WAITING_EDGE	1	等待触发上升沿
+//SAMPLING	2	正在采集波形
+//FRAME_HELD	3	单次采集完成，保持波形
+typedef enum { 
+    NOT_READY, 
+    WAITING_EDGE, 
+    SAMPLING, 
+    FRAME_HELD } CaptureState;
 static volatile CaptureState state;
-static volatile bool singleShot;
 
 // DMA 每次只写一行。自动模式下交替使用两行，上一帧在下一帧采集期间仍可读取。
 alignas(4) static volatile uint16_t rawData[2][WAVEFORM_SAMPLE_COUNT];
@@ -22,8 +29,8 @@ static void waitForEdge(void)
     state = WAITING_EDGE;
     HAL_NVIC_EnableIRQ(PA3_EXTI_EXTI_IRQn);
 }
-
-void Waveform_Init(void)
+//关闭exti3中断，等待设置好后再开启中断，等待上升沿触发开启timer8
+void vWaveformInit(void)
 {
     HAL_NVIC_DisableIRQ(PA3_EXTI_EXTI_IRQn);
     if (HAL_ADCEx_Calibration_Start(&hadc3) != HAL_OK) {
@@ -32,38 +39,38 @@ void Waveform_Init(void)
     // 此时仅等待比较器翻转。ADC3 的 DMA 和 TIM8 都由 PA3 上升沿启动。
     waitForEdge();
 }
-
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+//被exti3上升沿中断所触发，启动波形转换
+void HAL_GPIO_EXTI_Callback(uint16_t gpioPin)
 {
-    if (GPIO_Pin != PA3_EXTI_Pin) {
+    if (gpioPin != PA3_EXTI_Pin) {
         return;
     }
     if (state != WAITING_EDGE) {
-        // GPIO 比 ADC3 更早初始化。若上电时已有高频输入，先屏蔽中断，等初始化完成再开。
+        // 不是等待中断状态则关闭exti处理，避免一直触发
         HAL_NVIC_DisableIRQ(PA3_EXTI_EXTI_IRQn);
         return;
     }
 
-    // 1. ADC3 采用外部触发。先装好 DMA 目的地址和传输点数，此时尚未采样。
+    // 双缓冲数组解决lcd绘制时dma开始写入下一次数据导致的数据覆盖问题
     state = SAMPLING;
+    // &1==%2，偶数是0奇数是1，第一帧数据写入0，随后写入1，写入0...
     volatile uint16_t *target = rawData[completedFrames & 1U];
     if (HAL_ADC_Start_DMA(&hadc3, (uint32_t *)target, WAVEFORM_SAMPLE_COUNT) != HAL_OK) {
         Error_Handler();
     }
 
-    // 2. 本帧只认第一个上升沿，关闭 EXTI3 和半传输通知，保留 DMA 完成中断。
+    // 关闭EXTI3和半传输中断，防止重复触发
     HAL_NVIC_DisableIRQ(PA3_EXTI_EXTI_IRQn);
     __HAL_DMA_DISABLE_IT(hadc3.DMA_Handle, DMA_IT_HT);
 
-    // 3. TIM8 触发频率 = 8 MHz / (PSC + 1) / (ARR + 1)。
-    // PSC=0、ARR=62，每 7.875 µs 更新一次，TRGO 触发一次 PA1 转换。
+    //启动定时器转换波形
     __HAL_TIM_SET_COUNTER(&htim8, 0);
     if (HAL_TIM_Base_Start(&htim8) != HAL_OK) {
         Error_Handler();
     }
 }
-
-void Waveform_CompleteFromISR(void)
+// adc转换结束
+void vWaveformCompleteFromISR(void)
 {
     if (state != SAMPLING) {
         return;
@@ -76,25 +83,26 @@ void Waveform_CompleteFromISR(void)
     }
 
     ++completedFrames;
-    if (singleShot) {
+    // 采完一帧后读取面板的当前运行模式。单次模式保持波形，自动模式等待下一次触发。
+    if (RunModePanel_GetMode() == RUN_MODE_ONE_SHOT) {
         state = FRAME_HELD;
     } else {
         waitForEdge();
     }
 }
-
-void Waveform_SetSingleShot(bool enabled)
+//	one-shot模式切换到auto时需要执行waitforedge，打开exti中断
+void vWaveformResumeIfHeld(void)
 {
-    // 与 EXTI3 和 DMA2 完成中断互斥。切换模式不打断正在采集的帧。
+    // 按键切回自动模式时，只在单次采集已结束的情况下重新开启 EXTI3。
+    // 检查状态和恢复触发期间，避免采集完成中断同时修改 state。
     taskENTER_CRITICAL();
-    singleShot = enabled;
-    if (!enabled && state == FRAME_HELD) {
+    if (state == FRAME_HELD) {
         waitForEdge();
     }
     taskEXIT_CRITICAL();
 }
-
-bool Waveform_CopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT])
+// 将已经采集完成的波形复制到 samples 数组中。
+bool bWaveformCopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT])
 {
     const uint32_t frame = completedFrames;
     if (frame == 0U || samples == NULL) {
@@ -106,5 +114,6 @@ bool Waveform_CopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT])
     for (uint32_t i = 0; i < WAVEFORM_SAMPLE_COUNT; ++i) {
         samples[i] = source[i];
     }
+    //换帧检查，有可能dma已经在写入第三帧，此时读取的数据不可靠
     return frame == completedFrames;
 }
