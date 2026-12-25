@@ -1,4 +1,5 @@
 #include "WaveformCapture.h"
+#include "LCDTask.h"
 #include "RunModePanel.h"
 #include "main.h"
 #include "task.h"
@@ -83,6 +84,8 @@ void vWaveformCompleteFromISR(void)
     }
 
     ++completedFrames;
+    // 先更新帧号，再通知 LCD 任务读取刚写完的那一行。单次模式也要显示最后一帧。
+    vLCDNotifyWaveformFromISR();
     // 采完一帧后读取面板的当前运行模式。单次模式保持波形，自动模式等待下一次触发。
     if (RunModePanel_GetMode() == RUN_MODE_ONE_SHOT) {
         state = FRAME_HELD;

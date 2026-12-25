@@ -55,6 +55,7 @@ DmmData xGetDmmData(void){
     data.result = NAN;
     data.vPwr = NAN;
     data.vTrig = NAN;
+    data.vdda = NAN;
 
     // 只读取，不取走邮箱中的数据。邮箱为空时立即返回上面的初始值
     xQueuePeek(emailBox4Dmm, &data, 0);
@@ -162,6 +163,7 @@ void vDmmSampleCompleteFromISR(void){
     data.result = result;
     data.vPwr = vpwr;
     data.vTrig = vTrig;
+    data.vdda = vdda;
 
     BaseType_t woken = pdFALSE;
     xQueueOverwriteFromISR(emailBox4Dmm, &data, &woken);

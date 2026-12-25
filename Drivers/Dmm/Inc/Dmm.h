@@ -28,6 +28,8 @@ typedef struct{
     float vPwr;
     // 示波器触发电平，单位为 V
     float vTrig;
+    // ADC1 和 ADC3 共用的模拟供电电压，单位为 V
+    float vdda;
 } DmmData;
 
 // 创建邮箱，启动 ADC1、DMA 和 TIM3

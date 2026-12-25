@@ -28,6 +28,7 @@
 
 // 任务创建事件组后，中断才能使用这个句柄。任务启动前它的值为 NULL。
 static EventGroupHandle_t volatile lcdEventGroup;
+static volatile bool retryWaveform;
 
 // 右侧面板共用同一套按键分派逻辑。前三个函数由按键任务调用，draw 只由 LCD 任务调用。
 typedef struct {
@@ -140,7 +141,8 @@ void vLCDAdjustPanel(int direction)
         EventBits_t refreshBits = activePanel->eventBit;
         // 调整单位时，除了需要重绘自身外，游标面板、网格上的游标线和左上角读数也需要重新绘制
         if (activePanel == &panels[SCALE_PANEL_NUMBER]) {
-            refreshBits |= LCD_EVENT_CURSOR;
+            // 单次模式即使没有下一帧，也要按新刻度重画已有波形。
+            refreshBits |= LCD_EVENT_CURSOR | LCD_EVENT_WAVEFORM;
         }
         xEventGroupSetBits(lcdEventGroup, refreshBits);
     }
@@ -240,6 +242,19 @@ static int triggerCentivolts(float volts)
     return volts < 0.0f ? -magnitude : magnitude;
 }
 
+void vLCDNotifyWaveformFromISR(void)
+{
+    // LCD 启动时会主动刷新全部区域，包括启动前就已采集完成的波形。
+    if (lcdEventGroup == NULL) {
+        return;
+    }
+
+    BaseType_t woken = pdFALSE;
+    // 事件位只表示有新波形，多帧可以合并为一次刷新。中断中不复制数据、不画图。
+    retryWaveform = xEventGroupSetBitsFromISR(lcdEventGroup, LCD_EVENT_WAVEFORM, &woken) != pdPASS;
+    portYIELD_FROM_ISR(woken);
+}
+
 /**
  * @brief 在 ADC 的 DMA 完成中断中判断哪些显示内容发生变化，并请求设置事件位。
  * @param[in] data 指向刚写入邮箱的 DmmData，包含档位、万用表读数、电源电压和触发电平。
@@ -260,6 +275,16 @@ void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken)
     static float lastTriggerVolts;
     // 合并变化区域，事件队列满时保留以便下次重试。
     static EventBits_t pending;
+    static bool hadVdda;
+
+    // 单次采集可能早于第一次有效的 VDDA，也可能遇到事件队列满。
+    // 借 ADC1 的周期性通知补发，避免一直等不到下一次 ADC3 触发。
+    const bool hasVdda = isfinite(data->vdda) && data->vdda > 0.0f;
+    if (retryWaveform || (hasVdda && !hadVdda)) {
+        pending |= LCD_EVENT_WAVEFORM;
+        retryWaveform = false;
+    }
+    hadVdda = hasVdda;
 
     const Reading reading = displayReading(*data);
     const long power = powerCentivolts(data->vPwr);
@@ -423,6 +448,22 @@ static bool drawPanels(EventBits_t bits, bool fullRefresh)
     return true;
 }
 
+static bool bDrawWaveform(void)
+{
+    // 1024 个采样点占 2048 字节，放在静态区，避免占满 LCD 任务栈。
+    static uint16_t samples[WAVEFORM_SAMPLE_COUNT];
+    const DmmData data = xGetDmmData();
+    if (!isfinite(data.vdda) || data.vdda <= 0.0f) {
+        return true;
+    }
+
+    // 复制期间如果换帧，保留上一幅图。新帧完成时会再次发出刷新事件。
+    if (!bWaveformCopyLatest(samples)) {
+        return true;
+    }
+    return bCursorPanelDrawWaveform(samples, data.vdda);
+}
+
 /**
  * @brief LCD 任务入口。初始化屏幕，然后等待事件、读取邮箱、重绘对应区域。
  * @param[in] pvParameters 由 xTaskCreate 传给任务的参数。本项目传 NULL，未使用。
@@ -446,8 +487,11 @@ void vLCDTask(void *pvParameters)
         for (;;) {
             const EventBits_t bits = xEventGroupWaitBits(
                 lcdEventGroup, LCD_EVENT_ALL, pdTRUE, pdFALSE, portMAX_DELAY);
-            // 根据eventgroup哪一bit为0决定重绘哪个区域
-                if (!drawReadings(bits) || !drawPanels(bits, fullRefresh)) {
+            // 先更新网格、游标和触发线，再把最新一帧画在同一块网格上。
+            if (!drawReadings(bits) || !drawPanels(bits, fullRefresh)) {
+                break;
+            }
+            if ((bits & LCD_EVENT_WAVEFORM) && !bDrawWaveform()) {
                 break;
             }
             fullRefresh = false;

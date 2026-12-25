@@ -1,18 +1,16 @@
 #include "CursorPanel.h"
 #include "LCD.h"
 #include "ScalePanel.h"
+#include "WaveformDisplay.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 // 8 × 6 格。时间从左边界起算，电压从水平中线起算，向上为正。
 enum {
     GRID_LEFT = 8, GRID_TOP = 50,
-    X_PIXELS_PER_DIV = 28, Y_PIXELS_PER_DIV = 25,
-    GRID_WIDTH = 8 * X_PIXELS_PER_DIV,
-    GRID_HEIGHT = 6 * Y_PIXELS_PER_DIV,
-    ZERO_Y = GRID_HEIGHT / 2,
     TRIG_ABOVE = ZERO_Y + 1, TRIG_BELOW = -ZERO_Y - 1,
     TRIG_NONE = ZERO_Y + 2
 };
@@ -35,6 +33,9 @@ typedef struct {
 } CursorState;
 
 static float triggerVolts = NAN;
+// 只由 LCD 任务更新。移动游标时也要知道当前波形在哪些像素上。
+static CursorState displayed;
+static WaveformColumn waveform[GRID_WIDTH + 1];
 
 void vCursorPanelSetTriggerVoltage(float volts)
 {
@@ -182,28 +183,32 @@ static bool drawCursorMenu(CursorId previous, CursorId selected, bool fullRefres
 }
 
 /**
- * @brief 按当前位置重算一整行或一整列。这样擦除旧线时也能恢复网格和交叉处的颜色。
+ * @brief 重算一行或一列中的指定区间，擦除旧波形时也能恢复网格和游标。
  * @param[in] state 本次绘制使用的四条线的位置。
  * @param[in] vertical true 画竖线，false 画横线。
  * @param[in] position 竖线距左边界的像素数，或横线相对零电压线向上的像素数。
+ * @param[in] start 起始像素在该行或列中的位置。
+ * @param[in] length 本次重画的像素个数。
  * @return 本行或本列发送成功返回 true，否则返回 false。
  */
-static bool drawGridLine(const CursorState *state, bool vertical, int position)
+static bool bDrawGridSegment(const CursorState *state, bool vertical, int position,
+                             int start, int length)
 {
     // 只缓存一条线，避免占用整屏显存或任务栈。边界两端均包含在内。
     static uint16_t colors[GRID_WIDTH + 1];
-    const int length = vertical ? GRID_HEIGHT + 1 : GRID_WIDTH + 1;
-    const int startX = vertical ? position : 0;
-    const int startY = vertical ? 0 : ZERO_Y - position;
+    const int startX = vertical ? position : start;
+    const int startY = vertical ? start : ZERO_Y - position;
 
     for (int i = 0; i < length; ++i) {
-        const int x = vertical ? startX : i;
-        const int y = vertical ? i : startY;
+        const int x = vertical ? startX : startX + i;
+        const int y = vertical ? startY + i : startY;
         const bool first = x == state->position[CURSOR_X1] || y == ZERO_Y - state->position[CURSOR_Y1];
         const bool second = x == state->position[CURSOR_X2] || y == ZERO_Y - state->position[CURSOR_Y2];
 
-        // 虚线间隙保留底下的网格、零线和游标。重画竖线时也使用同一规则。
-        if (y == ZERO_Y - state->trigger && x % 8 < 5) {
+        // 游标、触发线、波形共用这一套绘制顺序，局部刷新也不会擦掉其他线。
+        if (waveform[x].visible && y >= waveform[x].top && y <= waveform[x].bottom) {
+            colors[i] = LCD_AMBER;
+        } else if (y == ZERO_Y - state->trigger && x % 8 < 5) {
             colors[i] = LCD_CYAN;
         } else if (first && second) {
             // 两线重合时交替显示两种颜色，仍能看出有两条线。
@@ -221,6 +226,41 @@ static bool drawGridLine(const CursorState *state, bool vertical, int position)
         }
     }
     return LCD_DrawPixelLine(GRID_LEFT + startX, GRID_TOP + startY, colors, length, vertical);
+}
+
+static bool drawGridLine(const CursorState *state, bool vertical, int position)
+{
+    const int length = vertical ? GRID_HEIGHT + 1 : GRID_WIDTH + 1;
+    return bDrawGridSegment(state, vertical, position, 0, length);
+}
+
+bool bCursorPanelDrawWaveform(const uint16_t *samples, float vdda)
+{
+    static WaveformColumn next[GRID_WIDTH + 1];
+    vBuildWaveformColumns(samples, vdda, ScalePanel_GetSettings(), next);
+
+    for (int x = 0; x <= GRID_WIDTH; ++x) {
+        const WaveformColumn old = waveform[x];
+        const WaveformColumn current = next[x];
+        if (old.visible == current.visible && old.top == current.top && old.bottom == current.bottom) {
+            continue;
+        }
+
+        // 只重画新旧波形覆盖的区间。新波形超出屏幕时，也要把旧波形擦干净。
+        int top = current.top;
+        int bottom = current.bottom;
+        if (old.visible && (!current.visible || old.top < top)) {
+            top = old.top;
+        }
+        if (old.visible && (!current.visible || old.bottom > bottom)) {
+            bottom = old.bottom;
+        }
+        waveform[x] = current;
+        if (!bDrawGridSegment(&displayed, true, x, top, bottom - top + 1)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -384,9 +424,13 @@ static bool drawCursorColumn(const CursorState *previous, const CursorState *cur
 bool CursorPanel_Draw(bool fullRefresh)
 {
     // displayed 只由 LCD 任务使用。按键任务即使在 DMA 传输期间修改位置，也不会丢失移动量。
-    static CursorState displayed;
     static unsigned lastUsPerDiv;
     static unsigned lastMvPerDiv;
+
+    if (fullRefresh) {
+        // 屏幕重新初始化后，即使新帧和旧帧相同，也要把曲线重新画出来。
+        memset(waveform, 0, sizeof(waveform));
+    }
 
     taskENTER_CRITICAL();
     CursorState current = cursors;

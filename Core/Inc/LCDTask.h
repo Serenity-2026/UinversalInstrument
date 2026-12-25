@@ -32,6 +32,9 @@ void vLCDAdjustPanel(int direction);
  */
 void vLCDNotifyDmmFromISR(const DmmData *data, BaseType_t *woken);
 
+// ADC3 采完一帧后通知 LCD 任务，采样数据仍保存在双缓冲区中。
+void vLCDNotifyWaveformFromISR(void);
+
 /**
  * @brief FreeRTOS 的 LCD 任务入口，按事件更新触发电平、底部读数和右侧面板。
  * @param[in] pvParameters 创建任务时传入的参数，本项目传 NULL。
