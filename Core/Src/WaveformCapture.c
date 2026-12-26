@@ -1,13 +1,16 @@
 #include "WaveformCapture.h"
 #include "LCDTask.h"
 #include "RunModePanel.h"
+#include "ScalePanel.h"
 #include "main.h"
 #include "task.h"
 #include "timers.h"
 #include <stdalign.h>
 
-// 自动模式的触发超时，单位为 ms。要大于一帧采集时间（约 8.064 ms）。
+// 自动模式的触发超时，单位为 ms。慢档一帧可能超过 100 ms，采集期间回调会跳过触发。
 #define WAVEFORM_TRIGGER_TIMEOUT_MS 100U
+// STM32F103RC 数据手册表 59，ADC3 采样时间为 1.5 周期时，外部触发间隔至少为 17 个 ADC 时钟。
+#define ADC_TRIGGER_CYCLES 17U
 
 extern ADC_HandleTypeDef hadc3;
 extern TIM_HandleTypeDef htim8;
@@ -26,7 +29,72 @@ static volatile TickType_t lastTriggerTick;
 
 // DMA 每次只写一行。自动模式下交替使用两行，上一帧在下一帧采集期间仍可读取。
 alignas(4) static volatile uint16_t rawData[2][WAVEFORM_SAMPLE_COUNT];
+// 每一行数据各自保存采集时的采样率，切换档位不会改变已经采完的帧。
+static volatile float frameSampleRate[2];
 static volatile uint32_t completedFrames;
+
+// 按键任务算好下一帧的参数。采集中连续换档时，只保留最后一次设置。
+static volatile uint32_t nextPsc;
+static volatile uint32_t nextArr;
+
+// 只在 TIM8 停止且 ADC3 没有等待外部触发时调用。
+static void vApplySampleRate(void)
+{
+    if (htim8.Instance->PSC == nextPsc && htim8.Instance->ARR == nextArr) {
+        return;
+    }
+
+    __HAL_TIM_SET_PRESCALER(&htim8, nextPsc);
+    __HAL_TIM_SET_AUTORELOAD(&htim8, nextArr);
+    // TIM8 开启了预装载。手动产生更新事件，让第一个采样间隔就使用新参数。
+    // 更新事件也会输出 TRGO，所以要在启动 ADC3 DMA 之前执行，避免多采一个点。
+    htim8.Instance->EGR = TIM_EGR_UG;
+    __HAL_TIM_CLEAR_FLAG(&htim8, TIM_FLAG_UPDATE);
+}
+
+void vWaveformSetSampleRate(uint32_t sampleRate)
+{
+    if (sampleRate == 0U) {
+        return;
+    }
+
+    // 本项目 APB2 不分频，TIM8 时钟等于 PCLK2（8 MHz），ADC 时钟为 4 MHz。
+    uint32_t timerClock = HAL_RCC_GetPCLK2Freq();
+    uint32_t adcClock = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_ADC);
+    uint32_t maxSampleRate = adcClock / ADC_TRIGGER_CYCLES;
+    if (sampleRate > maxSampleRate) {
+        sampleRate = maxSampleRate;
+    }
+
+    // ARR + 1 = TIM8 时钟 / (PSC + 1) / 采样率。先尝试 PSC = 0，按最近的整数周期取值。
+    uint32_t psc = 0;
+    float clocksPerSample = (float)timerClock / sampleRate;
+    uint32_t arr = (uint32_t)(clocksPerSample + 0.5f) - 1U;
+    // PSC 和 ARR 都是 16 位。低采样率下若 ARR 放不下，就增加预分频再计算。
+    while (arr > UINT16_MAX) {
+        ++psc;
+        float timerCounts = clocksPerSample / (psc + 1U);
+        arr = (uint32_t)(timerCounts + 0.5f) - 1U;
+    }
+
+    // 防止 EXTI3 或 DMA 完成中断在两个参数写到一半时使用它们。
+    taskENTER_CRITICAL();
+    nextPsc = psc;
+    nextArr = arr;
+    if (state != SAMPLING) {
+        vApplySampleRate();
+    }
+    taskEXIT_CRITICAL();
+}
+
+// 从 TIM8 寄存器反算实际采样率，保留分频取整后的小数部分。
+static float fWaveformGetSampleRate(void)
+{
+    uint32_t psc = htim8.Instance->PSC;
+    uint32_t arr = htim8.Instance->ARR;
+    float counterClock = (float)HAL_RCC_GetPCLK2Freq() / (psc + 1U);
+    return counterClock / (arr + 1U);
+}
 
 // 软件定时器回调在 FreeRTOS 定时器服务任务中执行。
 static void vTriggerTimeoutCallback(TimerHandle_t timer)
@@ -56,6 +124,8 @@ static void waitForEdge(void)
 void vWaveformInit(void)
 {
     HAL_NVIC_DisableIRQ(PA3_EXTI_EXTI_IRQn);
+    // ADC3 校准前就按面板默认时间档位配置 TIM8，首次触发也使用动态采样率。
+    vScalePanelApplySampleRate();
     if (HAL_ADCEx_Calibration_Start(&hadc3) != HAL_OK) {
         Error_Handler();
     }
@@ -116,13 +186,16 @@ void vWaveformCompleteFromISR(void)
         return;
     }
 
-    // DMA2 通道 5 使用普通模式，搬完 1024 个半字即结束一帧（1024 × 7.875 µs = 8.064 ms）。
+    // DMA2 通道 5 使用普通模式，搬完 1024 个半字即结束一帧。
     // 先切断采样节拍，再停止 ADC3，避免影响仍由 TIM3 驱动的 ADC1。
     if (HAL_TIM_Base_Stop(&htim8) != HAL_OK || HAL_ADC_Stop_DMA(&hadc3) != HAL_OK) {
         Error_Handler();
     }
 
+    // 先读取本帧的实际采样率，再让采集期间修改的档位生效，避免一帧中途改变采样间隔。
+    frameSampleRate[completedFrames & 1U] = fWaveformGetSampleRate();
     ++completedFrames;
+    vApplySampleRate();
     // 先更新帧号，再通知 LCD 任务读取刚写完的那一行。单次模式也要显示最后一帧。
     vLCDNotifyWaveformFromISR();
     // 采完一帧后读取面板的当前运行模式。单次模式保持波形，自动模式等待下一次触发。
@@ -148,15 +221,17 @@ void vWaveformResumeIfHeld(void)
     xTimerReset(triggerTimer, 0);
 }
 // 将已经采集完成的波形复制到 samples 数组中。
-bool bWaveformCopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT])
+bool bWaveformCopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT], float *sampleRate)
 {
     const uint32_t frame = completedFrames;
-    if (frame == 0U || samples == NULL) {
+    if (frame == 0U || samples == NULL || sampleRate == NULL) {
         return false;
     }
 
     // 读刚写完的那一行。复制时允许中断，若期间换帧，数据可能已被 DMA 重用。
-    const volatile uint16_t *source = rawData[(frame - 1U) & 1U];
+    uint32_t index = (frame - 1U) & 1U;
+    const volatile uint16_t *source = rawData[index];
+    *sampleRate = frameSampleRate[index];
     for (uint32_t i = 0; i < WAVEFORM_SAMPLE_COUNT; ++i) {
         samples[i] = source[i];
     }

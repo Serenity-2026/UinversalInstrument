@@ -28,8 +28,8 @@ bool CursorPanel_Adjust(int direction);
 // 仅供 LCD 任务调用。下一次绘制按纵轴档位定位触发线，NAN 表示暂时没有有效读数。
 void vCursorPanelSetTriggerVoltage(float volts);
 
-// 由 LCD 任务调用，使用 ADC3 一帧原始值和 ADC1 算出的 VDDA 更新网格内的波形。
-bool bCursorPanelDrawWaveform(const uint16_t *samples, float vdda);
+// 由 LCD 任务调用，使用 ADC3 一帧原始值、该帧采样率（Hz）和 ADC1 算出的 VDDA 更新波形。
+bool bCursorPanelDrawWaveform(const uint16_t *samples, float vdda, float sampleRate);
 
 /**
  * @brief 在 LCD 任务中更新面板、网格游标、触发线和左上角读数。

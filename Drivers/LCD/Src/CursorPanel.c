@@ -234,10 +234,10 @@ static bool drawGridLine(const CursorState *state, bool vertical, int position)
     return bDrawGridSegment(state, vertical, position, 0, length);
 }
 
-bool bCursorPanelDrawWaveform(const uint16_t *samples, float vdda)
+bool bCursorPanelDrawWaveform(const uint16_t *samples, float vdda, float sampleRate)
 {
     static WaveformColumn next[GRID_WIDTH + 1];
-    vBuildWaveformColumns(samples, vdda, ScalePanel_GetSettings(), next);
+    vBuildWaveformColumns(samples, vdda, sampleRate, ScalePanel_GetSettings(), next);
 
     for (int x = 0; x <= GRID_WIDTH; ++x) {
         const WaveformColumn old = waveform[x];

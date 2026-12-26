@@ -26,14 +26,14 @@ static void vAddWaveformSegment(WaveformColumn *column, int y1, int y2)
     column->visible = true;
 }
 
-void vBuildWaveformColumns(const uint16_t samples[WAVEFORM_SAMPLE_COUNT], float vdda,
+void vBuildWaveformColumns(const uint16_t samples[WAVEFORM_SAMPLE_COUNT], float vdda, float sampleRate,
                            ScaleSettings scale, WaveformColumn columns[GRID_WIDTH + 1])
 {
-    // 一帧只有约 8.06 ms，超出采样时间的列保持空白。
+    // 单次保持后再扩大时间窗口，原始数据没有覆盖的列保持空白。
     memset(columns, 0, (GRID_WIDTH + 1) * sizeof(WaveformColumn));
 
-    // 一格有 28 个像素。由 TIM8 的采样率和每格秒数求相邻两点的水平距离。
-    const float samplesPerDiv = WAVEFORM_SAMPLE_RATE_HZ * scale.secondsPerDiv;
+    // 每格点数 = 这一帧实际的采样率 × 当前每格秒数。换档后旧帧仍按原来的采样间隔绘制。
+    const float samplesPerDiv = sampleRate * scale.secondsPerDiv;
     const float pixelsPerSample = X_PIXELS_PER_DIV / samplesPerDiv;
     const float pixelsPerVolt = Y_PIXELS_PER_DIV / scale.voltsPerDiv;
     const float voltsPerCount = vdda / 4095.0f;

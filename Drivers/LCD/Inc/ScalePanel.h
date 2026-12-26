@@ -4,6 +4,7 @@
 #include <stdbool.h>
 
 #define SCALE_PANEL_NUMBER 2U  // 右侧第二个面板，对应 KEY2
+#define SCALE_TIME_DIVS 8U     // 波形区横向格数，采样和绘图共用
 
 // 供波形绘制使用。数值表示一格的实际大小，与标签使用的显示单位无关。
 typedef struct {
@@ -29,6 +30,9 @@ bool ScalePanel_Deselect(void);
  * @return 档位改变返回 true，未选中或方向无效返回 false。
  */
 bool ScalePanel_Adjust(int direction);
+
+// 上电和调整 X 轴时，按当前时间档位设置示波器采样率。
+void vScalePanelApplySampleRate(void);
 
 /**
  * @brief 从任务中读取当前缩放设置。无输入参数。

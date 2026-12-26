@@ -1,4 +1,5 @@
 #include "ScalePanel.h"
+#include "WaveformCapture.h"
 #include "LCD.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -81,6 +82,15 @@ bool ScalePanel_Deselect(void)
     return true;
 }
 
+void vScalePanelApplySampleRate(void)
+{
+    // 横向 8 格，每格的单位是秒。希望 1024 个点刚好覆盖整个时间窗口。
+    float secondsPerDiv = xScaleList[scale.timeIndex].seconds;
+    float totalSeconds = secondsPerDiv * SCALE_TIME_DIVS;
+    float bestSampleRate = WAVEFORM_SAMPLE_COUNT / totalSeconds;
+    vWaveformSetSampleRate((uint32_t)(bestSampleRate + 0.5f));
+}
+
 /**
  * @brief 按光标位置选择时间表或电压表，沿表移动一档。
  * @param[in] direction 上键为 +1，下键为 -1。
@@ -95,6 +105,7 @@ bool ScalePanel_Adjust(int direction)
     // 取余前加上档位总数，保证从第 0 档减 1 时能回到最后一档。
     if (scale.cursor == SCALE_X) {
         scale.timeIndex = (scale.timeIndex + direction + TIME_COUNT) % TIME_COUNT;
+        vScalePanelApplySampleRate();
         return true;
     }
     if (scale.cursor == SCALE_Y) {

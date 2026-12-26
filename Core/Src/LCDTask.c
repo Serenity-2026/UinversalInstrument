@@ -458,10 +458,11 @@ static bool bDrawWaveform(void)
     }
 
     // 复制期间如果换帧，保留上一幅图。新帧完成时会再次发出刷新事件。
-    if (!bWaveformCopyLatest(samples)) {
+    float sampleRate;
+    if (!bWaveformCopyLatest(samples, &sampleRate)) {
         return true;
     }
-    return bCursorPanelDrawWaveform(samples, data.vdda);
+    return bCursorPanelDrawWaveform(samples, data.vdda, sampleRate);
 }
 
 /**
