@@ -49,6 +49,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE    
     # Add user sources here
     Core/Src/KeyTask.c
+    Core/Src/SignalGenerator.c
     Core/Src/WaveformCapture.c
     Drivers/Key/Src/Key.c
     Drivers/Dmm/Src/Dmm.c

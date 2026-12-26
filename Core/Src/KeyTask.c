@@ -1,4 +1,5 @@
 #include "KeyTask.h"
+#include "SignalGenerator.h"
 #include "LCDTask.h"
 #include "key.h"
 #include "FreeRTOS.h"
@@ -49,6 +50,8 @@ void vKeyTask(void *pvParameters){
                currentAnyPressed = true;
             }
          }
+         // 上电等待万用表邮箱的首个有效 VDDA，之后只在发生器设置改变时重新配置输出。
+         vSignalGeneratorUpdate();
          // 没有蜂鸣器任务时只跳过通知，按键扫描、LED 和菜单操作照常执行。
          if(buzzerTaskHandle != NULL && currentAnyPressed != lastAnyPressed){
                xTaskNotify(buzzerTaskHandle, currentAnyPressed?1:0, eSetValueWithOverwrite);

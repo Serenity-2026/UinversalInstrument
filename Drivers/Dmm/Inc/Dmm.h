@@ -28,7 +28,7 @@ typedef struct{
     float vPwr;
     // 示波器触发电平，单位为 V
     float vTrig;
-    // ADC1 和 ADC3 共用的模拟供电电压，单位为 V
+    // ADC1、ADC3 和 DAC 共用的模拟供电电压，单位为 V
     float vdda;
 } DmmData;
 
