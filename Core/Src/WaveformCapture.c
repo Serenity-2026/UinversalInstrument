@@ -3,7 +3,11 @@
 #include "RunModePanel.h"
 #include "main.h"
 #include "task.h"
+#include "timers.h"
 #include <stdalign.h>
+
+// 自动模式的触发超时，单位为 ms。要大于一帧采集时间（约 8.064 ms）。
+#define WAVEFORM_TRIGGER_TIMEOUT_MS 100U
 
 extern ADC_HandleTypeDef hadc3;
 extern TIM_HandleTypeDef htim8;
@@ -17,10 +21,28 @@ typedef enum {
     SAMPLING, 
     FRAME_HELD } CaptureState;
 static volatile CaptureState state;
+static TimerHandle_t triggerTimer;
+static volatile TickType_t lastTriggerTick;
 
 // DMA 每次只写一行。自动模式下交替使用两行，上一帧在下一帧采集期间仍可读取。
 alignas(4) static volatile uint16_t rawData[2][WAVEFORM_SAMPLE_COUNT];
 static volatile uint32_t completedFrames;
+
+// 软件定时器回调在 FreeRTOS 定时器服务任务中执行。
+static void vTriggerTimeoutCallback(TimerHandle_t timer)
+{
+    (void)timer;
+    // 检查状态和触发 EXTI3 要连在一起，防止中途 PA3 上升沿已经启动了一帧。
+    taskENTER_CRITICAL();
+    TickType_t elapsedTicks = xTaskGetTickCount() - lastTriggerTick;
+    // 复位命令可能还在队列中。再核对一次时间，避免旧的超时回调提前触发。
+    if (RunModePanel_GetMode() == RUN_MODE_AUTO && state == WAITING_EDGE &&
+        elapsedTicks >= pdMS_TO_TICKS(WAVEFORM_TRIGGER_TIMEOUT_MS)) {
+        // 软件置位 EXTI3，退出临界区后和真实上升沿走同一个中断入口。
+        __HAL_GPIO_EXTI_GENERATE_SWIT(PA3_EXTI_Pin);
+    }
+    taskEXIT_CRITICAL();
+}
 
 static void waitForEdge(void)
 {
@@ -30,17 +52,26 @@ static void waitForEdge(void)
     state = WAITING_EDGE;
     HAL_NVIC_EnableIRQ(PA3_EXTI_EXTI_IRQn);
 }
-//关闭exti3中断，等待设置好后再开启中断，等待上升沿触发开启timer8
+// 先关闭 EXTI3，完成 ADC3 校准和软件定时器初始化后再允许触发。
 void vWaveformInit(void)
 {
     HAL_NVIC_DisableIRQ(PA3_EXTI_EXTI_IRQn);
     if (HAL_ADCEx_Calibration_Start(&hadc3) != HAL_OK) {
         Error_Handler();
     }
-    // 此时仅等待比较器翻转。ADC3 的 DMA 和 TIM8 都由 PA3 上升沿启动。
+    // pdTRUE 表示自动重装，即使 PA3 一直没有上升沿，也能周期性采集。
+    TickType_t timeoutTicks = pdMS_TO_TICKS(WAVEFORM_TRIGGER_TIMEOUT_MS);
+    triggerTimer = xTimerCreate("Trigger", timeoutTicks, pdTRUE, NULL, vTriggerTimeoutCallback);
+    configASSERT(triggerTimer != NULL);
+
+    // main 中调度器还没有启动，先把启动命令放入定时器命令队列。
+    lastTriggerTick = xTaskGetTickCount();
+    if (xTimerStart(triggerTimer, 0) != pdPASS) {
+        Error_Handler();
+    }
     waitForEdge();
 }
-//被exti3上升沿中断所触发，启动波形转换
+// PA3 上升沿和软件强制触发都会进入这里，启动一帧采集。
 void HAL_GPIO_EXTI_Callback(uint16_t gpioPin)
 {
     if (gpioPin != PA3_EXTI_Pin) {
@@ -69,6 +100,14 @@ void HAL_GPIO_EXTI_Callback(uint16_t gpioPin)
     if (HAL_TIM_Base_Start(&htim8) != HAL_OK) {
         Error_Handler();
     }
+
+    // 先启动 TIM8，再复位软件定时器，尽量缩短触发到第一个采样点的延迟。
+    // 如果命令队列已满，回调仍会根据 lastTriggerTick 跳过过早的触发，等下次自动重装。
+    lastTriggerTick = xTaskGetTickCountFromISR();
+    BaseType_t woken = pdFALSE;
+    if (xTimerResetFromISR(triggerTimer, &woken) == pdPASS) {
+        portYIELD_FROM_ISR(woken);
+    }
 }
 // adc转换结束
 void vWaveformCompleteFromISR(void)
@@ -93,16 +132,20 @@ void vWaveformCompleteFromISR(void)
         waitForEdge();
     }
 }
-//	one-shot模式切换到auto时需要执行waitforedge，打开exti中断
+// 从单次模式切回自动模式，重新开始等待触发。
 void vWaveformResumeIfHeld(void)
 {
-    // 按键切回自动模式时，只在单次采集已结束的情况下重新开启 EXTI3。
-    // 检查状态和恢复触发期间，避免采集完成中断同时修改 state。
+    // 先更新等待起点，避免切换模式时旧的超时回调立即触发。
     taskENTER_CRITICAL();
+    lastTriggerTick = xTaskGetTickCount();
+    // 只在单次采集已结束时重新开启 EXTI3，不打断正在采集的帧。
     if (state == FRAME_HELD) {
         waitForEdge();
     }
     taskEXIT_CRITICAL();
+
+    // 此处由按键任务调用，使用任务版复位函数，队列满时不阻塞按键扫描。
+    xTimerReset(triggerTimer, 0);
 }
 // 将已经采集完成的波形复制到 samples 数组中。
 bool bWaveformCopyLatest(uint16_t samples[WAVEFORM_SAMPLE_COUNT])
